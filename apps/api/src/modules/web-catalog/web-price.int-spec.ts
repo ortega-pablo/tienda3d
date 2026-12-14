@@ -86,47 +86,6 @@ describe('[int] Precio web = Venta Directa', () => {
     expect(computed.price).toBeGreaterThan(volumen);
   });
 
-  it('llavero: la banda de 1 a 4', async () => {
-    await prisma.keychainScaleTier.createMany({
-      data: [
-        { minQty: 1, maxQty: 4, markupPct: 150, sortOrder: 1 },
-        { minQty: 5, maxQty: 24, markupPct: 120, sortOrder: 2 },
-        { minQty: 25, maxQty: null, markupPct: 100, sortOrder: 3 },
-      ],
-    });
-    const llavero = await prisma.product.create({
-      data: {
-        name: 'Llavero',
-        sku: 'PTK-TEST-000009',
-        kind: 'KEYCHAIN',
-        categoryId: fx.categoryId,
-        pieces: {
-          create: [
-            {
-              name: 'Individual',
-              grams: 10,
-              printMinutes: 30,
-              defaultFilamentId: fx.filamentId,
-              scope: 'INDIVIDUAL',
-            },
-            {
-              name: 'Tanda de 5',
-              grams: 40,
-              printMinutes: 100,
-              defaultFilamentId: fx.filamentId,
-              scope: 'BATCH',
-            },
-          ],
-        },
-        channels: { create: [{ channelId: fx.channelId, isEnabled: true }] },
-      },
-    });
-
-    const computed = await service.computeFor(llavero.id);
-    expect(computed.state).toBe('OK');
-    expect(computed.price).toBe(await panelDirecta(llavero.id));
-  });
-
   it('sin Venta Directa o sin markup no hay precio, y dice por qué', async () => {
     const sinDirecta = await producto('PTK-TEST-000011', fx.categoryId, {
       channels: { create: [{ channelId: fx.channelId, isEnabled: false }] },

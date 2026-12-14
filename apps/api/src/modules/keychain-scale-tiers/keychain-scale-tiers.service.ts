@@ -1,5 +1,4 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { PieceScope } from '@prisma/client';
 import { AuditService } from '@/modules/audit/audit.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
 
@@ -14,18 +13,15 @@ export interface KeychainScaleTierDto {
 }
 
 /**
- * Grilla GLOBAL de escalas de markup para productos de catálogo tipo llavero
- * (`Product.kind = KEYCHAIN`). Estructura fija de 5 filas CONTIGUAS
- * (1-4 / 5-24 / 25-49 / 50-99 / 100+): cubren cualquier cantidad entera ≥ 1 sin
- * huecos, a diferencia de `KeychainTier` (flujo ADHOC, con huecos por múltiplos
- * de 5).
+ * Grilla GLOBAL de escalas de markup de los llaveros personalizados. Estructura
+ * fija de 5 filas CONTIGUAS (1-4 / 5-24 / 25-49 / 50-99 / 100+): cubren cualquier
+ * cantidad entera ≥ 1 sin huecos.
  *
- * La escala 1-4 (primera fila) se cotiza con la base de piezas INDIVIDUAL; el
- * resto con la base de piezas BATCH ÷ `keychain_batch_size`. `pickScope(qty)`
- * resuelve cuál corresponde a partir de la propia grilla (no hardcodea el 5).
+ * Las tandas completas usan el markup de la escala de la cantidad total y los
+ * sueltos el de la primera fila (F24·1).
  *
- * Expone solo list / updateMarkup / findApplicable / pickScope — la estructura
- * es inmutable por diseño (sin create ni delete).
+ * Expone solo list / updateMarkup / findApplicable — la estructura es inmutable
+ * por diseño (sin create ni delete).
  */
 @Injectable()
 export class KeychainScaleTiersService {
@@ -67,9 +63,7 @@ export class KeychainScaleTiersService {
 
     // Validamos la grilla RESULTANTE antes de escribir: si el cambio la deja
     // inconsistente, rechazamos sin tocar la DB (nada de estados corruptos).
-    const prospective = (await this.list()).map((t) =>
-      t.id === id ? { ...t, markupPct } : t,
-    );
+    const prospective = (await this.list()).map((t) => (t.id === id ? { ...t, markupPct } : t));
     KeychainScaleTiersService.assertValidGrid(prospective);
 
     await this.prisma.keychainScaleTier.update({
@@ -96,16 +90,6 @@ export class KeychainScaleTiersService {
     return KeychainScaleTiersService.resolveApplicable(all, qty);
   }
 
-  /**
-   * Scope de piezas que corresponde a una cantidad: la primera escala usa la
-   * base INDIVIDUAL; el resto la base BATCH (tanda). El umbral se deriva de la
-   * grilla (maxQty de la primera fila), no se hardcodea.
-   */
-  async pickScope(qty: number): Promise<PieceScope> {
-    const all = await this.list();
-    return KeychainScaleTiersService.resolveScope(all, qty);
-  }
-
   // ----- helpers puros (testeables sin DB) -----
 
   static resolveApplicable(
@@ -117,17 +101,6 @@ export class KeychainScaleTiersService {
         (t) => qty >= t.minQty && (t.maxQty == null || qty <= t.maxQty),
       ) ?? null
     );
-  }
-
-  static resolveScope(
-    tiers: Array<{ minQty: number; maxQty: number | null }>,
-    qty: number,
-  ): PieceScope {
-    const first = tiers[0];
-    if (first && first.maxQty != null && qty <= first.maxQty) {
-      return PieceScope.INDIVIDUAL;
-    }
-    return PieceScope.BATCH;
   }
 
   /** Label legible para UI y snapshot ("1-4", "100+"). */
@@ -152,7 +125,9 @@ export class KeychainScaleTiersService {
     tiers: Array<{ minQty: number; maxQty: number | null; markupPct: number }>,
   ): void {
     if (tiers.length === 0) {
-      throw new BadRequestException('La grilla de escalas de llavero está vacía. Reejecutá el seed.');
+      throw new BadRequestException(
+        'La grilla de escalas de llavero está vacía. Reejecutá el seed.',
+      );
     }
     if (tiers[0]!.minQty !== 1) {
       throw new BadRequestException('La primera escala de llavero debe arrancar en minQty = 1.');
@@ -161,7 +136,9 @@ export class KeychainScaleTiersService {
       const t = tiers[i]!;
       const isLast = i === tiers.length - 1;
       if (!isLast && t.maxQty == null) {
-        throw new BadRequestException('Solo la última escala de llavero puede ser abierta (maxQty = null).');
+        throw new BadRequestException(
+          'Solo la última escala de llavero puede ser abierta (maxQty = null).',
+        );
       }
       if (i > 0) {
         const prev = tiers[i - 1]!;

@@ -5,13 +5,7 @@ import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { formatNumber } from '@/lib/format';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 export interface ProductSummaryDto {
   id: string;
@@ -19,7 +13,6 @@ export interface ProductSummaryDto {
   sku: string | null;
   isActive: boolean;
   imageUrl: string | null;
-  kind: 'STANDARD' | 'KEYCHAIN';
   pieceCount: number;
   materialCount: number;
   totalGrams: number;
@@ -57,7 +50,10 @@ export function ProductsList({
   const childrenByParent = useMemo(() => {
     const map = new Map<string, string[]>();
     for (const parent of categories) {
-      map.set(parent.id, (parent.children ?? []).map((c) => c.id));
+      map.set(
+        parent.id,
+        (parent.children ?? []).map((c) => c.id),
+      );
     }
     return map;
   }, [categories]);
@@ -91,20 +87,12 @@ export function ProductsList({
           </p>
         </div>
         {canWrite && (
-          <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline">
-              <Link href="/productos/nuevo-llavero">
-                <Plus className="h-4 w-4" />
-                Nuevo producto tipo llavero
-              </Link>
-            </Button>
-            <Button asChild>
-              <Link href="/productos/nuevo">
-                <Plus className="h-4 w-4" />
-                Nuevo producto
-              </Link>
-            </Button>
-          </div>
+          <Button asChild>
+            <Link href="/productos/nuevo">
+              <Plus className="h-4 w-4" />
+              Nuevo producto
+            </Link>
+          </Button>
         )}
       </header>
 
@@ -138,9 +126,7 @@ export function ProductsList({
                   <option value={NO_CATEGORY}>Sin categoría</option>
                   {categories.map((parent) => (
                     <optgroup key={parent.id} label={parent.name}>
-                      <option value={parent.id}>
-                        {parent.name} (incluye subcategorías)
-                      </option>
+                      <option value={parent.id}>{parent.name} (incluye subcategorías)</option>
                       {(parent.children ?? []).map((child) => (
                         <option key={child.id} value={child.id}>
                           ↳ {child.name}
@@ -176,9 +162,7 @@ export function ProductsList({
                       <div className="font-mono text-xs text-muted-foreground">{p.sku}</div>
                     )}
                   </td>
-                  <td className="py-3 pr-4 text-muted-foreground">
-                    {p.categoryName ?? '—'}
-                  </td>
+                  <td className="py-3 pr-4 text-muted-foreground">{p.categoryName ?? '—'}</td>
                   <td className="py-3 pr-4">{p.pieceCount}</td>
                   <td className="py-3 pr-4">{p.materialCount}</td>
                   <td className="py-3 pr-4 font-mono">{formatNumber(p.totalGrams)} g</td>

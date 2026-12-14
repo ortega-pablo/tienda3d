@@ -105,10 +105,10 @@ describe('[int] Flujo de producción', () => {
 });
 
 /**
- * F2·5: una orden de llaveros fabrica solo las piezas de su escala, igual que
- * la cotización. Antes se sumaban las piezas INDIVIDUAL y las de tanda.
+ * F24·3: un llavero de catálogo es un producto común. Su orden fabrica sus
+ * piezas por cada unidad, sin escalas ni tandas (lo personalizado se cotiza aparte).
  */
-describe('[int] Producción de llaveros', () => {
+describe('[int] Producción de un llavero de catálogo', () => {
   let moduleRef: TestingModule;
   let prisma: PrismaService;
   let service: ProductionsService;
@@ -130,37 +130,14 @@ describe('[int] Producción de llaveros', () => {
   beforeEach(async () => {
     await truncateAll(prisma);
     fx = await seedFixtures(prisma);
-    await prisma.keychainScaleTier.createMany({
-      data: [
-        { minQty: 1, maxQty: 4, markupPct: 150, sortOrder: 1 },
-        { minQty: 5, maxQty: 24, markupPct: 120, sortOrder: 2 },
-        { minQty: 25, maxQty: 49, markupPct: 100, sortOrder: 3 },
-        { minQty: 50, maxQty: 99, markupPct: 90, sortOrder: 4 },
-        { minQty: 100, maxQty: null, markupPct: 80, sortOrder: 5 },
-      ],
-    });
     const llavero = await prisma.product.create({
       data: {
         name: 'Llavero test',
         sku: 'PTK-TEST-000009',
-        kind: 'KEYCHAIN',
         categoryId: fx.categoryId,
         pieces: {
           create: [
-            {
-              name: 'Individual',
-              grams: 10,
-              printMinutes: 30,
-              defaultFilamentId: fx.filamentId,
-              scope: 'INDIVIDUAL',
-            },
-            {
-              name: 'Tanda de 5',
-              grams: 40,
-              printMinutes: 100,
-              defaultFilamentId: fx.filamentId,
-              scope: 'BATCH',
-            },
+            { name: 'Llavero', grams: 10, printMinutes: 30, defaultFilamentId: fx.filamentId },
           ],
         },
       },
@@ -174,23 +151,14 @@ describe('[int] Producción de llaveros', () => {
     return Math.round(filament.recipeQty * 1000 * 1000) / 1000;
   };
 
-  it('de 1 a 4 unidades consume solo la pieza individual', async () => {
+  it('consume sus piezas por cada unidad, en cualquier cantidad', async () => {
     expect(await gramosDeFilamento(1)).toBe(10);
-    expect(await gramosDeFilamento(4)).toBe(40);
+    expect(await gramosDeFilamento(10)).toBe(100);
   });
 
-  it('desde 5 unidades consume la tanda repartida por unidad', async () => {
-    // 40 g la tanda ÷ 5 llaveros = 8 g por llavero.
-    expect(await gramosDeFilamento(10)).toBe(80);
-  });
-
-  it('el costo guardado en la orden es el de la escala, como en la cotización', async () => {
-    const uno = await service.create({ productId: llaveroId, quantity: 1 }, fx.userId);
+  it('el costo guardado en la orden es el del producto por la cantidad', async () => {
     const diez = await service.create({ productId: llaveroId, quantity: 10 }, fx.userId);
-
-    const individual = await costing.forProduct(llaveroId, { pieceScope: 'INDIVIDUAL' });
-    const tanda = await costing.forProduct(llaveroId, { pieceScope: 'BATCH', divideBy: 5 });
-    expect(uno.totalCostSnapshot).toBeCloseTo(individual.costWithProvisions * 1, 2);
-    expect(diez.totalCostSnapshot).toBeCloseTo(tanda.costWithProvisions * 10, 2);
+    const unidad = await costing.forProduct(llaveroId);
+    expect(diez.totalCostSnapshot).toBeCloseTo(unidad.costWithProvisions * 10, 2);
   });
 });

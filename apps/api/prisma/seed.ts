@@ -496,9 +496,8 @@ async function seedDemoProduct(materials: { pla: { id: string }; sheets: { id: s
 }
 
 async function seedKeychainScaleTiers() {
-  // Grilla global para productos de catálogo tipo llavero (Product.kind =
-  // KEYCHAIN). Estructura inmutable (5 filas) y CONTIGUA (sin huecos), a
-  // diferencia de KeychainTier (flujo ADHOC, con huecos por múltiplos de 5).
+  // Grilla global de los llaveros personalizados (cotizador de llaveros).
+  // Estructura inmutable (5 filas) y CONTIGUA (sin huecos).
   // Solo el markupPct se edita después desde /parametros. Ids fijos para que
   // el upsert sea idempotente entre re-seeds y la migración inicial.
   const rows: Array<{

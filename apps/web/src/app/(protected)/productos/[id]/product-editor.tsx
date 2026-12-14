@@ -52,16 +52,12 @@ export interface CategoryLite {
   children?: CategoryLite[];
 }
 
-export type PieceScope = 'INDIVIDUAL' | 'BATCH';
-
 interface PieceState {
   id?: string;
   name: string;
   grams: string;
   printMinutes: string;
   defaultFilamentId: string;
-  /** INDIVIDUAL siempre en estándar; INDIVIDUAL o BATCH en llaveros. */
-  scope: PieceScope;
 }
 interface MaterialState {
   materialId: string;
@@ -76,8 +72,6 @@ interface ChannelState {
   notes: string;
 }
 
-export type ProductKind = 'STANDARD' | 'KEYCHAIN';
-
 export interface ProductDto {
   id: string;
   name: string;
@@ -87,7 +81,6 @@ export interface ProductDto {
   notes?: string | null;
   imageUrl: string | null;
   isActive: boolean;
-  kind: ProductKind;
   marketingMonthly: number;
   estimatedUnitsMonth: number;
   assemblyMinutes: number;
@@ -105,7 +98,6 @@ export interface ProductDto {
     printMinutes: number;
     defaultFilamentId: string | null;
     sortOrder: number;
-    scope: PieceScope;
   }>;
   materials: Array<{ materialId: string; quantity: number }>;
   channels: Array<{
@@ -178,7 +170,6 @@ const EMPTY_PIECE: PieceState = {
   grams: '',
   printMinutes: '',
   defaultFilamentId: '',
-  scope: 'INDIVIDUAL',
 };
 
 interface FormState {
@@ -239,7 +230,6 @@ function buildInitialState(product: ProductDto | undefined, available: ChannelLi
         grams: piece.grams.toString(),
         printMinutes: piece.printMinutes.toString(),
         defaultFilamentId: piece.defaultFilamentId ?? '',
-        scope: piece.scope,
       })),
       materials: product.materials.map((m) => ({
         materialId: m.materialId,
@@ -267,12 +257,6 @@ function buildInitialState(product: ProductDto | undefined, available: ChannelLi
   };
 }
 
-export interface KeychainCosts {
-  batchSize: number;
-  individual: CostingResult;
-  batchUnit: CostingResult;
-}
-
 interface Props {
   mode: 'create' | 'edit';
   product?: ProductDto;
@@ -281,17 +265,6 @@ interface Props {
   machines: MachineLite[];
   categories: CategoryLite[];
   initialCost?: CostingResult | null;
-  /**
-   * Dos bases de costo (individual + tanda ÷ N) para productos tipo llavero.
-   * Alimenta el panel lateral con ambos desgloses.
-   */
-  keychainCosts?: KeychainCosts | null;
-  /**
-   * 'keychain' activa el modelo de llavero: dos secciones de piezas
-   * (individual + tanda) y grilla global de escalas. En modo edit se deriva
-   * de `product.kind` (ignora esta prop).
-   */
-  variant?: 'standard' | 'keychain';
 }
 
 export function ProductEditor({
@@ -302,8 +275,6 @@ export function ProductEditor({
   machines,
   categories,
   initialCost,
-  keychainCosts,
-  variant = 'standard',
 }: Props) {
   const can = useHasPermission();
   const canWrite = can('product:write');
@@ -311,8 +282,6 @@ export function ProductEditor({
   // que el backend). El valor solo llega en el DTO si el usuario tiene permiso.
   const canSeeNotes = can('parameter:write');
   const router = useRouter();
-  // En edit el tipo lo manda el producto persistido; en create, la prop.
-  const isKeychain = mode === 'edit' ? product?.kind === 'KEYCHAIN' : variant === 'keychain';
   const initialFormState = useMemo(
     () => buildInitialState(product, availableChannels),
     [product, availableChannels],
@@ -350,8 +319,7 @@ export function ProductEditor({
     });
   };
 
-  const addPiece = (scope: PieceScope = 'INDIVIDUAL') =>
-    setForm((f) => ({ ...f, pieces: [...f.pieces, { ...EMPTY_PIECE, scope }] }));
+  const addPiece = () => setForm((f) => ({ ...f, pieces: [...f.pieces, { ...EMPTY_PIECE }] }));
   const removePiece = (idx: number) =>
     setForm((f) => ({ ...f, pieces: f.pieces.filter((_, i) => i !== idx) }));
 
@@ -370,9 +338,7 @@ export function ProductEditor({
     }));
   };
 
-  // Render de una fila de pieza. Recibe el índice ABSOLUTO en form.pieces
-  // para que setPiece/removePiece sigan operando por índice aunque haya dos
-  // secciones filtradas por scope (individual / tanda).
+  // Render de una fila de pieza: setPiece/removePiece operan por su índice en form.pieces.
   const renderPieceRow = (piece: PieceState, idx: number) => (
     <div key={idx} className="grid gap-2 rounded-md border p-3 sm:grid-cols-12">
       <div className="sm:col-span-5">
@@ -439,7 +405,6 @@ export function ProductEditor({
     description: form.description || null,
     ...(canSeeNotes ? { notes: form.notes || null } : {}),
     isActive: form.isActive,
-    kind: isKeychain ? 'KEYCHAIN' : 'STANDARD',
     marketingMonthly: Number(form.marketingMonthly),
     estimatedUnitsMonth: Number(form.estimatedUnitsMonth),
     assemblyMinutes: Number(form.assemblyMinutes),
@@ -455,7 +420,6 @@ export function ProductEditor({
       printMinutes: Number(p.printMinutes || '0'),
       defaultFilamentId: p.defaultFilamentId,
       sortOrder: idx,
-      scope: p.scope,
     })),
     materials: form.materials
       .filter((m) => m.materialId && m.quantity)
@@ -511,13 +475,6 @@ export function ProductEditor({
     // Al menos pieza o insumo.
     if (form.pieces.length === 0 && form.materials.length === 0) return false;
 
-    // Llavero: necesita ambas secciones de piezas (individual + tanda).
-    if (isKeychain) {
-      const hasIndividual = form.pieces.some((p) => p.scope === 'INDIVIDUAL');
-      const hasBatch = form.pieces.some((p) => p.scope === 'BATCH');
-      if (!hasIndividual || !hasBatch) return false;
-    }
-
     // MARKETPLACE channels enabled need commission filled.
     for (const c of form.channels) {
       if (!c.isEnabled) continue;
@@ -525,7 +482,7 @@ export function ProductEditor({
       if (channel?.kind === 'MARKETPLACE' && !c.commissionPct) return false;
     }
     return true;
-  }, [form, channelsById, isKeychain]);
+  }, [form, channelsById]);
 
   const handleSave = async () => {
     const validation = validateBeforeSave();
@@ -752,111 +709,35 @@ export function ProductEditor({
             </div>
           )}
 
-          {isKeychain ? (
-            <>
-              <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
-                🔑 <strong>Producto tipo llavero.</strong> Cargá las piezas en dos secciones:{' '}
-                <strong>individual</strong> (para imprimir 1 unidad, base del precio para 1-4
-                unidades) y <strong>tanda</strong> (la placa de 5, base del precio para 5 o más).
-                Los <strong>insumos y adicionales son por unidad</strong>. Los markups por escala
-                (1-4 / 5-24 / 25-49 / 50-99 / 100+) se editan en{' '}
-                <a className="underline" href="/parametros">
-                  Parámetros
-                </a>
-                .
+          <Card>
+            <CardHeader className="flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle>Piezas impresas</CardTitle>
+                <CardDescription>
+                  Cada pieza usa un filamento por marca; el color se elige al fabricar.
+                </CardDescription>
               </div>
-
-              <Card>
-                <CardHeader className="flex-row items-center justify-between gap-2">
-                  <div>
-                    <CardTitle>Piezas — producto individual</CardTitle>
-                    <CardDescription>
-                      Todas las piezas para imprimir <strong>un solo llavero</strong>. Base del
-                      precio para cantidades 1-4.
-                    </CardDescription>
-                  </div>
-                  {canWrite && (
-                    <Button variant="outline" size="sm" onClick={() => addPiece('INDIVIDUAL')}>
-                      <Plus className="h-4 w-4" /> Agregar pieza
-                    </Button>
-                  )}
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {form.pieces
-                    .map((piece, idx) => ({ piece, idx }))
-                    .filter(({ piece }) => piece.scope === 'INDIVIDUAL')
-                    .map(({ piece, idx }) => renderPieceRow(piece, idx))}
-                  {form.pieces.every((p) => p.scope !== 'INDIVIDUAL') && (
-                    <p className="text-sm text-muted-foreground">
-                      Sin piezas individuales. Agregá al menos una.
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader className="flex-row items-center justify-between gap-2">
-                  <div>
-                    <CardTitle>Piezas — tanda (placa de 5)</CardTitle>
-                    <CardDescription>
-                      Todas las piezas del{' '}
-                      <strong>mismo producto dispuestas en una placa de 5</strong>. Base del precio
-                      para 5 o más unidades (se divide por 5).
-                    </CardDescription>
-                  </div>
-                  {canWrite && (
-                    <Button variant="outline" size="sm" onClick={() => addPiece('BATCH')}>
-                      <Plus className="h-4 w-4" /> Agregar pieza
-                    </Button>
-                  )}
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {form.pieces
-                    .map((piece, idx) => ({ piece, idx }))
-                    .filter(({ piece }) => piece.scope === 'BATCH')
-                    .map(({ piece, idx }) => renderPieceRow(piece, idx))}
-                  {form.pieces.every((p) => p.scope !== 'BATCH') && (
-                    <p className="text-sm text-muted-foreground">
-                      Sin piezas de tanda. Agregá al menos una.
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-            </>
-          ) : (
-            <Card>
-              <CardHeader className="flex-row items-center justify-between gap-2">
-                <div>
-                  <CardTitle>Piezas impresas</CardTitle>
-                  <CardDescription>
-                    Cada pieza usa un filamento por marca; el color se elige al fabricar.
-                  </CardDescription>
-                </div>
-                {canWrite && (
-                  <Button variant="outline" size="sm" onClick={() => addPiece('INDIVIDUAL')}>
-                    <Plus className="h-4 w-4" /> Agregar pieza
-                  </Button>
-                )}
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {form.pieces.map((piece, idx) => renderPieceRow(piece, idx))}
-                {form.pieces.length === 0 && (
-                  <p className="text-sm text-muted-foreground">
-                    Sin piezas impresas. Agregá una si el producto se fabrica en la impresora.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          )}
+              {canWrite && (
+                <Button variant="outline" size="sm" onClick={addPiece}>
+                  <Plus className="h-4 w-4" /> Agregar pieza
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {form.pieces.map((piece, idx) => renderPieceRow(piece, idx))}
+              {form.pieces.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  Sin piezas impresas. Agregá una si el producto se fabrica en la impresora.
+                </p>
+              )}
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader className="flex-row items-center justify-between gap-2">
               <div>
                 <CardTitle>Insumos extra</CardTitle>
-                <CardDescription>
-                  Hojas, packaging, hardware, etc.
-                  {isKeychain ? ' Cantidades por unidad (1 llavero).' : ''}
-                </CardDescription>
+                <CardDescription>Hojas, packaging, hardware, etc.</CardDescription>
               </div>
               {canWrite && (
                 <Button variant="outline" size="sm" onClick={addMaterial}>
@@ -1023,12 +904,7 @@ export function ProductEditor({
         </fieldset>
       </div>
 
-      <CostPanel
-        cost={cost}
-        mode={mode}
-        isKeychain={isKeychain}
-        keychainCosts={keychainCosts ?? null}
-      />
+      <CostPanel cost={cost} mode={mode} />
     </div>
   );
 }
@@ -1050,75 +926,14 @@ function Field({
   );
 }
 
-function CostPanel({
-  cost,
-  mode,
-  isKeychain,
-  keychainCosts,
-}: {
-  cost: CostingResult | null;
-  mode: 'create' | 'edit';
-  isKeychain: boolean;
-  keychainCosts: KeychainCosts | null;
-}) {
+function CostPanel({ cost, mode }: { cost: CostingResult | null; mode: 'create' | 'edit' }) {
   if (mode === 'create') {
     return (
       <Card className="lg:sticky lg:top-20">
         <CardHeader>
           <CardTitle>Costo</CardTitle>
-          <CardDescription>
-            {isKeychain
-              ? 'Al guardar verás la grilla de precios por escala (1-4 / 5-24 / 25-49 / 50-99 / 100+) debajo del formulario.'
-              : 'El costo se calcula al guardar el producto.'}
-          </CardDescription>
+          <CardDescription>El costo se calcula al guardar el producto.</CardDescription>
         </CardHeader>
-      </Card>
-    );
-  }
-  if (isKeychain) {
-    // Para llaveros el "costo" no es un único número: hay dos bases. Mostramos
-    // el desglose de ambas — individual (escala 1-4) y por tanda ÷ N (escalas
-    // 5+). El precio final por escala vive en la matriz de precios debajo.
-    if (!keychainCosts) {
-      return (
-        <Card className="lg:sticky lg:top-20">
-          <CardHeader>
-            <CardTitle>Costo unitario por base</CardTitle>
-            <CardDescription>
-              No se pudo calcular. Revisá que ambas secciones de piezas tengan filamento y precios
-              cargados.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      );
-    }
-    const { batchSize, individual, batchUnit } = keychainCosts;
-    return (
-      <Card className="lg:sticky lg:top-20">
-        <CardHeader>
-          <CardTitle>Costo unitario por base</CardTitle>
-          <CardDescription>
-            Logic C v3. La escala 1-4 usa la base <strong>individual</strong>; las escalas 5+ usan
-            la base de <strong>tanda ÷ {batchSize}</strong>.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <CostBreakdown
-            cost={individual}
-            heading="Individual — escala 1-4"
-            subheading="Piezas para imprimir 1 unidad"
-          />
-          <div className="border-t" />
-          <CostBreakdown
-            cost={batchUnit}
-            heading={`Por tanda ÷ ${batchSize} — escalas 5+`}
-            subheading={`Piezas de la placa de ${batchSize}, por unidad`}
-          />
-          <p className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">
-            El precio final por escala (markup + comisión + régimen) está en la matriz de precios
-            debajo del formulario.
-          </p>
-        </CardContent>
       </Card>
     );
   }
@@ -1150,19 +965,8 @@ function CostPanel({
   );
 }
 
-/**
- * Desglose de una base de costo (Logic C v3). Reutilizable: los productos
- * estándar muestran uno; los llaveros muestran dos (individual + tanda ÷ N).
- */
-function CostBreakdown({
-  cost,
-  heading,
-  subheading,
-}: {
-  cost: CostingResult;
-  heading?: string;
-  subheading?: string;
-}) {
+/** Desglose del costo unitario del producto (Logic C v3). */
+function CostBreakdown({ cost }: { cost: CostingResult }) {
   const fabrication = cost.fabricationPrice ?? cost.costWithProvisions;
   const otherWithReab = cost.materials.totalWithReplenishment ?? cost.materials.total;
   const totalCost = cost.totalCost ?? cost.costWithProvisions;
@@ -1174,8 +978,6 @@ function CostBreakdown({
   return (
     <div className="space-y-3">
       <div>
-        {heading && <div className="text-sm font-semibold">{heading}</div>}
-        {subheading && <div className="text-xs text-muted-foreground">{subheading}</div>}
         <div className="text-3xl font-bold">{formatMoney(totalCost)}</div>
         <div className="text-xs text-muted-foreground">costo total por unidad</div>
       </div>
