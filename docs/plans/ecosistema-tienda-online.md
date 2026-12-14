@@ -112,6 +112,7 @@ Definidas por Pablo el 2026-10-27. Las tareas del plan ya están escritas con es
 | D21 | ¿Se guarda la IP desde la que se hizo cada compra?                                                              | **Sí**, en el pedido del sitio, como evidencia ante un contracargo y con aviso en la política de privacidad. Solo sale del sitio en la alerta de contracargo y se borra a los 12 meses. Definida el 2026-11-01.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | F22                      |
 | D22 | ¿Qué le falta a la tienda para cumplir con el consumidor y quién valida los textos?                             | **Una fase propia (F23), antes del despliegue.** No va una "política de responsabilidad": ante un consumidor, un descargo no limita la responsabilidad por daños (art. 37, Ley 24.240). Todo texto legal, para consumidores o para clientes B2B, es un **borrador que validan los dueños**; la tienda no tiene estudio jurídico ni contador. La situación eléctrica de las lámparas queda afuera: se venden igual y los textos no tocan el tema. Contacto de la tienda: Pehuajó 1705, Godoy Cruz, Mendoza, con el mail como canal. Definida el 2026-11-01.                                                                                                                                                                                                                                                                                                                                                                            | F23                      |
 | D23 | ¿Cómo prueban los dueños la tienda antes del despliegue?                                                        | **Por un túnel rápido de Cloudflare** desde esta Mac (`make tunel`): la tienda, el panel y el correo de prueba, todo con usuario y contraseña, y el pago simulado habilitado por un modo demo que solo vale en `*.trycloudflare.com`. La URL cambia cada vez que se levanta. Definida el 2026-11-10.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | F16                      |
+| D24 | ¿Cómo se cotiza un llavero?                                                                                     | **El personalizado, por tandas y sueltos** (F24): las tandas completas al precio de tanda de la escala de la cantidad total y el resto al precio individual de 1-4; armado y gestión siempre por unidad y el diseño una sola vez. El cliente ve un solo renglón; el desglose es del admin. **El de catálogo, como cualquier producto**, con el markup de su categoría: se saca el tipo llavero de producto. Definida el 2026-12-12.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | F24                      |
 
 **Siguen abiertas** (no bloquean empezar):
 
@@ -659,14 +660,15 @@ Cada fase indica el repo, de qué depende, la estimación propuesta y sus tareas
 | F21       | Catálogo y pedidos B2B en la tienda    | t3d, sf        | F13, F14, F15  | 23–33 h       |
 | F22       | Medios de pago y antifraude            | sf, t3d, infra | F14, F16       | 48–71 h       |
 | F23       | Cumplimiento legal de la tienda        | sf, t3d        | F14, F15, F21  | 14–23 h       |
-| **Local** |                                        |                |                | **286–434 h** |
+| F24       | Llaveros personalizados por tandas     | t3d            | —              | 9–15 h        |
+| **Local** |                                        |                |                | **295–449 h** |
 | F17       | Despliegue en EC2 (si F16 da "sí")     | infra          | F16            | 16–24 h       |
 | F18       | Base en RDS (largo plazo)              | infra          | F17            | 6–10 h        |
 | F19       | Medios de pago en producción           | sf, infra      | F17, F22       | 4–8 h         |
 | F20       | Lanzamiento y baja del WordPress       | infra, sf      | F17, F23       | 6–10 h        |
 
 Lo que se puede hacer en paralelo: F4 con F2; F15 con F14; F9 en cuanto F8 permite cargar datos; F21·1 con F21·3.
-F21 y F22 se agregaron después de F16 y van antes de F17 (D18, D19); F22·5, F22·6 y F22·7 se pueden hacer en paralelo. F23 también va antes de F17 (D22) y no espera a F22·8.
+F21 y F22 se agregaron después de F16 y van antes de F17 (D18, D19); F22·5, F22·6 y F22·7 se pueden hacer en paralelo. F23 también va antes de F17 (D22) y no espera a F22·8. F24 (D24) no depende de ninguna.
 
 ---
 
@@ -1596,6 +1598,14 @@ transferencia → preparar → listo → cliente ve los estados y recibe 4 mails
   - Para qué: cerrar la etapa local con una decisión informada.
   - Qué hacer: checklist con las e2e en verde, seguridad, restauración, la estimación de costo mensual con los tamaños medidos y los pendientes conocidos.
   - Cierra cuando: la decisión ("sí" / "todavía no" y por qué) está en la bitácora.
+- [ ] **F16·6 [infra][sf] Los dueños prueban la tienda desde su computadora**
+  - Para qué: que los dueños recorran la tienda, el panel y los mails de prueba sin estar en esta Mac, mientras no hay despliegue (D23).
+  - Qué hacer:
+    - [infra] `make tunel`: un túnel rápido de Cloudflare (`*.trycloudflare.com`, sin cuenta ni DNS) para la tienda, el panel y el correo de prueba, cada uno detrás de usuario y contraseña en Caddy. La URL cambia cada vez que se levanta: el script la lee y se la pasa a la tienda. `make tunel-baja` vuelve a lo local.
+    - [infra] La contraseña es un archivo de secretos que genera `make secretos`; nunca va al repo ni se imprime.
+    - [sf] `DEMO_PUBLICA`: un modo explícito que permite el pago simulado y las claves de prueba del captcha fuera de localhost, solo en una dirección `*.trycloudflare.com`. Un dominio propio no puede usarlo.
+  - Cierra cuando: por el túnel, sin contraseña responde 401, y con contraseña un e2e se registra, confirma el email en el correo de prueba y compra con el pago simulado; un test prueba que el modo demo se niega en otro dominio.
+  - Hecho así: [infra] `compose.tunel.yaml`, `Caddyfile.tunel` y `scripts/tunel.sh`: tres contenedores de `cloudflared` (la misma imagen que Plan Tu Vieji), uno por puerta, y Caddy con una puerta interna por túnel (`:8081` a `:8083`), con `basic_auth`, que no se publica en la Mac. Las URLs salen del log de cada túnel. Después de reiniciar la Mac o Docker hay que correr `make tunel` de nuevo, porque las URLs cambian. [sf] `DEMO_PUBLICA` e `isQuickTunnelHost`; las e2e aceptan `E2E_HTTP_USER` y `E2E_HTTP_PASSWORD`. Por el túnel pasaron 9 de 9 (registro, mail, compra simulada y arrepentimiento). Dentro de la demo, la IP de cada compra es la del contenedor del túnel, porque Caddy no confía en los encabezados que manda cloudflared.
 
 ---
 
@@ -1643,22 +1653,7 @@ transferencia → preparar → listo → cliente ve los estados y recibe 4 mails
   - Cierra cuando: con tienda3d apagado, el pedido llega al prenderlo; aceptarlo en el panel se ve en Mi cuenta en menos de 30 s y llega el mail; hay e2e de punta a punta.
   - Hecho así: [sf] Tabla `b2b_orders` (estados `PENDING`, `SENT`, `ACCEPTED`, `REJECTED`, `EXPIRED`, `FAILED`). Mi catálogo es un formulario: cantidad por producto, color por pieza (radios con la muestra del color), nota y resumen con el total estimado por escala (`unitPriceFor`), con captcha `pedido_mayorista` y hasta 20 pedidos por hora por cuenta. El borrador vive en `localStorage`, y los campos se habilitan cuando el formulario ya está hidratado, para que no se pierda lo cargado. `createB2bOrder` guarda y encola en la misma transacción; lo que manda el navegador solo sirve para mostrarle el pedido al cliente, porque el sistema valida todo y responde el total de verdad. **Se apartó del plan en una cosa:** el mail a la tienda no sale del worker (no tiene SMTP) sino del aviso `b2b_order.received {externalId, quoteId, code, totalCents}` que escribe el sistema al crear la cotización: el sitio guarda código y total y manda el mail con el link a la cotización (`panelQuoteUrl`). `b2b_order.status_changed` actualiza el estado (lo más viejo no pisa) y le escribe al cliente: aceptado con el total, que se paga en efectivo al retirar y dónde; rechazado o vencido, sin total. El worker ya no reintenta un 422: lo marca fallido (`afterAttempt(..., final)`) y `onRejected` deja el pedido en `FAILED` con el motivo a la vista. `/mi-cuenta/pedidos-mayoristas/` lista código, fecha, estado, líneas con colores y total; el link aparece junto a Mi catálogo. Tests: 5 unitarios y el 422 del worker; e2e de punta a punta (pedido con colores, cotización con colores en el panel, mail a la tienda, aceptado en Mi cuenta y por mail) y con tienda3d apagado ("Enviándolo al taller" y llega al prenderlo). Suite completa 66/66 en perfil de producción.
 
-- [ ] **F16·6 [infra][sf] Los dueños prueban la tienda desde su computadora**
-  - Para qué: que los dueños recorran la tienda, el panel y los mails de prueba sin estar en esta Mac, mientras no hay despliegue (D23).
-  - Qué hacer:
-    - [infra] `make tunel`: un túnel rápido de Cloudflare (`*.trycloudflare.com`, sin cuenta ni DNS) para la tienda, el panel y el correo de prueba, cada uno detrás de usuario y contraseña en Caddy. La URL cambia cada vez que se levanta: el script la lee y se la pasa a la tienda. `make tunel-baja` vuelve a lo local.
-    - [infra] La contraseña es un archivo de secretos que genera `make secretos`; nunca va al repo ni se imprime.
-    - [sf] `DEMO_PUBLICA`: un modo explícito que permite el pago simulado y las claves de prueba del captcha fuera de localhost, solo en una dirección `*.trycloudflare.com`. Un dominio propio no puede usarlo.
-  - Cierra cuando: por el túnel, sin contraseña responde 401, y con contraseña un e2e se registra, confirma el email en el correo de prueba y compra con el pago simulado; un test prueba que el modo demo se niega en otro dominio.
-  - Hecho así: [infra] `compose.tunel.yaml`, `Caddyfile.tunel` y `scripts/tunel.sh`: tres contenedores de `cloudflared` (la misma imagen que Plan Tu Vieji), uno por puerta, y Caddy con una puerta interna por túnel (`:8081` a `:8083`), con `basic_auth`, que no se publica en la Mac. Las URLs salen del log de cada túnel. Después de reiniciar la Mac o Docker hay que correr `make tunel` de nuevo, porque las URLs cambian. [sf] `DEMO_PUBLICA` e `isQuickTunnelHost`; las e2e aceptan `E2E_HTTP_USER` y `E2E_HTTP_PASSWORD`. Por el túnel pasaron 9 de 9 (registro, mail, compra simulada y arrepentimiento). Dentro de la demo, la IP de cada compra es la del contenedor del túnel, porque Caddy no confía en los encabezados que manda cloudflared.
-
-- [ ] **F21·5 [t3d] Un llavero cuesta lo mismo para un cliente que en la cotización**
-  - Para qué: que la ficha del cliente, su catálogo en Mi cuenta y su PDF muestren por llavero lo mismo que cobra la cotización.
-  - Qué hay hoy: los precios por cliente tratan al llavero como un producto común: suman la pieza individual y la placa entera sin dividir, y usan las escalas de la categoría. Con el "Llavero prueba" dan $6.550, contra $3.700 (1-4) y $2.700 (5-24) de la cotización.
-  - Qué hacer:
-    - Un producto tipo llavero usa la grilla de escalas de llaveros: 1-4 con las piezas individuales y 5+ con la tanda ÷ `keychain_batch_size`, igual que la cotización.
-    - Los ajustes del cliente (sin marketing, sin reinversión, sin comisión, sin régimen, markup propio) se aplican igual que en la cotización.
-  - Cierra cuando: un test de integración prueba que, para un cliente, cada escala de un llavero da el mismo precio que una cotización de esa cantidad, y que la base de 5+ divide la tanda.
+**Nota:** F21·5 (precios por cliente de un llavero) se descartó el 2026-12-12: con el llavero de catálogo como producto común (F24·3, D24), los precios por cliente ya lo calculan bien.
 
 **Verificación:** verificación mínima de los dos repos y `make e2e` en verde con los casos nuevos: un mayorista habilitado ve su catálogo, manda un pedido con colores, el panel lo acepta y él lo ve en Mi cuenta; una cuenta común no ve nada de esto. Para usarlo en producción, cada ficha B2B necesita el email del cliente (en la base local lo tiene 1 de 7): lo carga la dueña en el sistema real.
 
@@ -1919,6 +1914,39 @@ _Go Cuotas:_
 
 ---
 
+### F24 — Llaveros personalizados por tandas · 9–15 h
+
+> **Objetivo:** que la cotización de llaveros personalizados cobre las tandas completas al precio de
+> tanda y el resto al precio individual, que el cliente vea un solo renglón y que el llavero de
+> catálogo se cotice como cualquier producto (D24).
+
+- [ ] **F24·1 [t3d] La cotización de llaveros personalizados cobra tandas y sueltos**
+  - Para qué: que un pedido de 37 llaveros cobre 7 tandas al precio de su escala y los 2 restantes al precio de un llavero individual.
+  - Qué hacer:
+    - Precio de la tanda: la placa entera, más insumos, armado y gestión por `keychain_batch_size`, con el markup de la escala de la cantidad total; redondeado por tanda.
+    - Precio individual: las piezas individuales, más insumos, armado y gestión de una unidad, con el markup de la escala 1-4.
+    - Total del renglón: tandas × precio de tanda, más sueltos × precio individual, más el cargo de diseño una sola vez. De 1 a 4, todo al precio individual.
+    - Las piezas individuales son obligatorias, en el formulario y en el servidor.
+    - La tabla "Precios por escala" muestra el precio individual y el de la tanda de cada escala, y la composición de la cantidad pedida.
+  - Cierra cuando: hay tests de la regla (4, 5, 37 y 50 llaveros) y de integración de la cotización y de la tabla, y una cotización de 37 llaveros da 7 tandas y 2 sueltos.
+- [ ] **F24·2 [t3d] El cliente ve un solo renglón de llaveros personalizados**
+  - Para qué: que la cotización que recibe el cliente diga "Llaveros personalizados × 37" con su total, y que el desglose quede para el admin.
+  - Qué hacer:
+    - La cotización guarda un solo ítem con la cantidad total y el total; tandas, sueltos y sus precios van en el desglose.
+    - El PDF muestra ese renglón con cantidad y total, sin precio unitario, sin piezas ni insumos y sin la nota de la tanda.
+    - El detalle de la cotización en el panel muestra el desglose completo.
+  - Cierra cuando: un test del PDF prueba que el renglón no trae precio unitario ni componentes, y el detalle del panel muestra tandas y sueltos.
+- [ ] **F24·3 [t3d] Un llavero de catálogo se cotiza como cualquier producto**
+  - Para qué: que un llavero que no es personalizado use el markup de su categoría, como el resto del catálogo.
+  - Qué hacer:
+    - Sacar el tipo "llavero" de producto: la pantalla "Nuevo llavero", las dos secciones de piezas del editor, la grilla de precios por escala y el caso especial en la cotización de producto, el precio publicado y la producción.
+    - Una migración convierte los productos tipo llavero en productos comunes con sus piezas individuales ("Llavero prueba" es el único).
+  - Cierra cuando: no queda código que trate distinto a un producto llavero y los tests de precios, cotización y producción siguen en verde.
+
+**Verificación:** `pnpm verify` de tienda3d en verde y una cotización de 37 llaveros que da 7 tandas y 2 sueltos.
+
+---
+
 ### F17 — Despliegue en EC2 · 16–24 h (solo si F16 da "sí")
 
 - [ ] **F17·1 Infraestructura AWS**
@@ -2039,3 +2067,4 @@ _Go Cuotas:_
 | 2026-11-10 | F16·6  | Tarea nueva a pedido de Pablo (D23): un túnel rápido de Cloudflare para que los dueños prueben la tienda, el panel y el correo desde su computadora, con contraseña y pago simulado.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 2026-11-10 | F16·6  | `make tunel` hecho y probado desde afuera. Hallazgo para F17·4: el enlace canónico del sitio apunta a localhost porque la imagen se construye sin `SITE_URL`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 2026-12-12 | F21·5  | Tarea nueva a pedido de Pablo: los precios por cliente de un llavero sumaban la pieza individual y la placa entera sin dividir.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 2026-12-12 | F24    | Fase nueva a pedido de Pablo (D24): el llavero personalizado se cotiza por tandas y sueltos y el cliente ve un solo renglón; el de catálogo pasa a ser un producto común. F21·5 se descarta. F16·6 vuelve a su sección: había quedado escrita dentro de F21.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
