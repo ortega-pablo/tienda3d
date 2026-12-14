@@ -4,13 +4,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PieceScope, Prisma, ProductKind, ProductionStatus, StockMovementType } from '@prisma/client';
+import { Prisma, ProductionStatus, StockMovementType } from '@prisma/client';
 import { AuditService } from '@/modules/audit/audit.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec } from '@/common/utils/decimal';
 import { DocumentCodeService } from '@/common/utils/document-code';
-import { CostingService, type CostingOptions } from '../costing/costing.service';
-import { KeychainScaleTiersService } from '../keychain-scale-tiers/keychain-scale-tiers.service';
+import { CostingService } from '../costing/costing.service';
 
 export interface ProductionConsumptionLine {
   materialId: string;
@@ -48,25 +47,7 @@ export class ProductionsService {
     private readonly costing: CostingService,
     private readonly audit: AuditService,
     private readonly codes: DocumentCodeService,
-    private readonly keychainScaleTiers: KeychainScaleTiersService,
   ) {}
-
-  /**
-   * Qué piezas fabrica una orden. En un llavero depende de la escala, igual que
-   * al cotizar: de 1 a 4 unidades se imprimen las piezas INDIVIDUAL; desde 5,
-   * las de tanda, y cada unidad consume su parte (gramos ÷ keychain_batch_size).
-   * Antes se sumaban los dos juegos y se consumía y costeaba de más.
-   */
-  private async piecePlan(
-    kind: ProductKind,
-    quantity: number,
-  ): Promise<Pick<CostingOptions, 'pieceScope' | 'divideBy'>> {
-    if (kind !== ProductKind.KEYCHAIN) return {};
-    const tiers = await this.keychainScaleTiers.list();
-    const scope = KeychainScaleTiersService.resolveScope(tiers, quantity);
-    if (scope === PieceScope.INDIVIDUAL) return { pieceScope: PieceScope.INDIVIDUAL };
-    return { pieceScope: PieceScope.BATCH, divideBy: await this.costing.keychainBatchSize() };
-  }
 
   async list(): Promise<ProductionDto[]> {
     const orders = await this.prisma.productionOrder.findMany({
@@ -89,12 +70,15 @@ export class ProductionsService {
     return { ...this.toDto(order), consumption };
   }
 
-  async create(input: {
-    productId: string;
-    quantity: number;
-    filamentOverrides?: Record<string, string>;
-    notes?: string | null;
-  }, actorId: string): Promise<ProductionDetailDto> {
+  async create(
+    input: {
+      productId: string;
+      quantity: number;
+      filamentOverrides?: Record<string, string>;
+      notes?: string | null;
+    },
+    actorId: string,
+  ): Promise<ProductionDetailDto> {
     if (input.quantity <= 0) throw new BadRequestException('La cantidad debe ser mayor a 0');
 
     const product = await this.prisma.product.findUnique({
@@ -106,13 +90,9 @@ export class ProductionsService {
     // Validate per-piece color picks against the parent/child hierarchy.
     // Pieces whose default points to a filament parent MUST have an override
     // pointing to one of its children (the actual color we consume).
-    const plan = await this.piecePlan(product.kind, input.quantity);
-    const plannedPieces = plan.pieceScope
-      ? product.pieces.filter((piece) => piece.scope === plan.pieceScope)
-      : product.pieces;
-    await this.validateFilamentOverrides(plannedPieces, input.filamentOverrides);
+    await this.validateFilamentOverrides(product.pieces, input.filamentOverrides);
 
-    const cost = await this.costing.forProduct(input.productId, plan);
+    const cost = await this.costing.forProduct(input.productId);
     const code = await this.nextCode();
 
     const created = await this.prisma.productionOrder.create({
@@ -150,9 +130,7 @@ export class ProductionsService {
     for (const piece of piecesWithDefault) {
       const def = defaultsById.get(piece.defaultFilamentId!);
       if (!def) {
-        throw new BadRequestException(
-          `Filamento default de la pieza "${piece.name}" inexistente.`,
-        );
+        throw new BadRequestException(`Filamento default de la pieza "${piece.name}" inexistente.`);
       }
       const isParent = def.children.length > 0;
       if (!isParent) continue; // Legacy / non-hierarchical filament — no color choice needed.
@@ -191,7 +169,11 @@ export class ProductionsService {
    * El `updateMany` con `status: order.status` en el where es el que cierra la
    * carrera: si otro request ya movió la orden, afecta 0 filas y abortamos.
    */
-  async setStatus(id: string, status: ProductionStatus, actorId: string): Promise<ProductionDetailDto> {
+  async setStatus(
+    id: string,
+    status: ProductionStatus,
+    actorId: string,
+  ): Promise<ProductionDetailDto> {
     const order = await this.prisma.productionOrder.findUnique({ where: { id } });
     if (!order) throw new NotFoundException('Orden inexistente');
     if (!this.isValidTransition(order.status, status)) {
@@ -212,7 +194,8 @@ export class ProductionsService {
         where: { id, status: order.status },
         data: {
           status,
-          ...(status === ProductionStatus.IN_PROGRESS && !order.startedAt && { startedAt: new Date() }),
+          ...(status === ProductionStatus.IN_PROGRESS &&
+            !order.startedAt && { startedAt: new Date() }),
           ...(status === ProductionStatus.DONE && { finishedAt: new Date() }),
         },
       });
@@ -251,18 +234,10 @@ export class ProductionsService {
     });
     if (!product) throw new NotFoundException('Producto inexistente');
 
-    // Piezas que fabrica la orden (en llaveros, según la escala) y gramos por
-    // unidad de cada una (la tanda se reparte entre las unidades que salen).
-    const plan = await this.piecePlan(product.kind, quantity);
-    const divideBy = plan.divideBy && plan.divideBy > 0 ? plan.divideBy : 1;
-    const pieces = plan.pieceScope
-      ? product.pieces.filter((piece) => piece.scope === plan.pieceScope)
-      : product.pieces;
-
     // For each piece, the consumed filament is the override (color child) when
     // present; otherwise the default itself (legacy / non-hierarchical filament).
     const consumedIds = new Set<string>();
-    for (const piece of pieces) {
+    for (const piece of product.pieces) {
       const fid = options.filamentOverrides?.[piece.id] ?? piece.defaultFilamentId;
       if (fid) consumedIds.add(fid);
     }
@@ -277,10 +252,10 @@ export class ProductionsService {
     // Group by consumed material (the child for hierarchical filaments, the
     // raw default otherwise) so stock is decremented at the right node.
     const filamentTotals = new Map<string, number>();
-    for (const piece of pieces) {
+    for (const piece of product.pieces) {
       const fid = options.filamentOverrides?.[piece.id] ?? piece.defaultFilamentId;
       if (!fid) continue;
-      const totalGrams = (filamentTotals.get(fid) ?? 0) + (dec(piece.grams) / divideBy) * quantity;
+      const totalGrams = (filamentTotals.get(fid) ?? 0) + dec(piece.grams) * quantity;
       filamentTotals.set(fid, totalGrams);
     }
 

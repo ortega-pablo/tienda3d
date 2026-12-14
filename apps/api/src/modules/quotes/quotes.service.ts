@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PieceScope, Prisma, QuoteStatus, QuoteType } from '@prisma/client';
+import { Prisma, QuoteStatus, QuoteType } from '@prisma/client';
 import { AuditService } from '@/modules/audit/audit.service';
 import { OutboxService } from '@/modules/outbox/outbox.service';
 import { WebQuoteRequestsService } from '@/modules/web-quote-requests/web-quote-requests.service';
@@ -34,7 +34,6 @@ import type {
   QuoteItemDto,
   QuoteItemInput,
   QuoteItemPricingBreakdown,
-  QuoteItemPricingContext,
   QuoteSummaryDto,
 } from './quotes.types';
 
@@ -731,39 +730,7 @@ export class QuotesService {
       const product = await this.prisma.product.findUnique({ where: { id: item.productId } });
       if (!product) throw new NotFoundException(`Producto ${item.productId} inexistente`);
 
-      // Producto tipo llavero: la base de costo y el markup dependen de la
-      // cantidad. Para 1-4 se usa la base de piezas INDIVIDUAL; para 5+ la
-      // base de tanda ÷ keychain_batch_size. El markup viene de la grilla
-      // global de escalas (pisa el target del motor vía override).
-      const isKeychain = product.kind === 'KEYCHAIN';
-      let keychainMarkupOverride: number | null = null;
-      let keychainCtx: Partial<QuoteItemPricingContext> = {};
-      let cost: CostingResult;
-      if (isKeychain) {
-        const scaleTiers = await cache.getScaleTiers();
-        const scaleTier = KeychainScaleTiersService.resolveApplicable(scaleTiers, item.quantity);
-        if (!scaleTier) {
-          throw new BadRequestException(
-            `Sin escala de llavero para la cantidad ${item.quantity}. Revisá la grilla en /parametros.`,
-          );
-        }
-        keychainMarkupOverride = scaleTier.markupPct;
-        const scope = KeychainScaleTiersService.resolveScope(scaleTiers, item.quantity);
-        const batchSize = scope === PieceScope.BATCH ? await cache.getBatchSize() : undefined;
-        const costingOpts =
-          scope === PieceScope.INDIVIDUAL
-            ? { pieceScope: PieceScope.INDIVIDUAL }
-            : { pieceScope: PieceScope.BATCH, divideBy: batchSize! };
-        cost = await this.costing.forProduct(item.productId, costingOpts);
-        keychainCtx = {
-          pricingBase: scope,
-          scaleLabel: KeychainScaleTiersService.tierLabel(scaleTier),
-          scaleMarkupPct: scaleTier.markupPct,
-          ...(batchSize ? { batchSize } : {}),
-        };
-      } else {
-        cost = await this.costing.forProduct(item.productId);
-      }
+      const cost = await this.costing.forProduct(item.productId);
 
       // Si hay cliente, resolvemos su profile para este producto
       // (puede tener custom markup, tier piso por categoría, etc.).
@@ -795,7 +762,7 @@ export class QuotesService {
         item.quantity,
         profile,
         0,
-        keychainMarkupOverride,
+        null,
         cache,
       );
       const lineTotal = unitPrice * item.quantity;
@@ -804,7 +771,6 @@ export class QuotesService {
         cost,
         price: line,
         context: {
-          ...keychainCtx,
           customerAdjusted: adjustedCost.fabricationPrice !== cost.fabricationPrice,
           fabricationPriceUsed: adjustedCost.fabricationPrice,
           roundingStep,

@@ -6,8 +6,8 @@ import { KeychainDefaultsService } from './keychain-defaults.service';
 /**
  * Valores precargados del form de cotización de llaveros (singleton
  * `KeychainDefaults`). La grilla de escalas de llavero se unificó en
- * `KeychainScaleTiersModule` (grilla contigua compartida por catálogo y
- * cotizador); la grilla vieja `KeychainTier` fue retirada.
+ * `KeychainScaleTiersModule` (grilla contigua del cotizador de llaveros); la
+ * grilla vieja `KeychainTier` fue retirada.
  */
 @Module({
   imports: [AuditModule],

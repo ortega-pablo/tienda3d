@@ -1,4 +1,3 @@
-import { PieceScope } from '@prisma/client';
 import { KeychainScaleTiersService } from './keychain-scale-tiers.service';
 
 /**
@@ -34,19 +33,6 @@ describe('KeychainScaleTiersService.resolveApplicable', () => {
   it('cubre todo entero ≥ 1 sin huecos (1..200)', () => {
     for (let qty = 1; qty <= 200; qty++) {
       expect(KeychainScaleTiersService.resolveApplicable(GRID, qty)).not.toBeNull();
-    }
-  });
-});
-
-describe('KeychainScaleTiersService.resolveScope', () => {
-  it('1..4 usan base INDIVIDUAL', () => {
-    for (const qty of [1, 2, 3, 4]) {
-      expect(KeychainScaleTiersService.resolveScope(GRID, qty)).toBe(PieceScope.INDIVIDUAL);
-    }
-  });
-  it('5 en adelante usan base BATCH', () => {
-    for (const qty of [5, 24, 25, 100, 500]) {
-      expect(KeychainScaleTiersService.resolveScope(GRID, qty)).toBe(PieceScope.BATCH);
     }
   });
 });

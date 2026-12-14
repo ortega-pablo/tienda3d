@@ -114,6 +114,9 @@ imprimen en placa y el precio por unidad cae fuerte con la cantidad.
   markup de la escala de la cantidad total. Los sueltos se cobran al precio de
   un llavero individual, con el markup de 1–4. Ej.: 37 llaveros son 7 tandas
   de 25–49 y 2 sueltos. Las piezas individuales son obligatorias.
+- **Llavero de catálogo**: un llavero que no es personalizado es un producto
+  común, con el markup de su categoría. Este flujo es solo para los
+  personalizados.
 - **Un solo renglón para el cliente**: la cotización lleva un ítem con la
   cantidad total; el PDF lo muestra con cantidad y total, sin precio unitario ni
   piezas. Las tandas, los sueltos y el precio de cada uno quedan en el desglose
@@ -277,8 +280,6 @@ contamina los datos de gestión.
 - Impresora asignada.
 - **Canales habilitados** por producto, con comisión propia donde el canal lo
   requiere.
-- **Tipo de producto**: estándar o llavero. Los llaveros guardan dos juegos de
-  piezas —individual y de tanda— y usan la escala global de llaveros.
 - **Panel de precios en vivo** dentro del editor: costo desglosado y precio
   resultante en cada canal y escala, actualizado mientras se edita.
 

@@ -49,7 +49,7 @@ export class WebPriceService {
       );
     }
 
-    // Sin escalas, el precio base; con escalas (o en un llavero), la de cantidad 1.
+    // Sin escalas, el precio base; con escalas, la de cantidad 1.
     const line = block.base ?? block.tiers.find((t) => t.minQty === 1)?.line;
     if (!line) {
       return noPrice(

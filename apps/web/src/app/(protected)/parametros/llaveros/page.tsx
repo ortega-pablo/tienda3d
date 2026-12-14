@@ -8,10 +8,7 @@ import {
   type KeychainDefaultsDto,
   type MaterialOption,
 } from './keychain-defaults-form';
-import {
-  KeychainScaleTiersForm,
-  type KeychainScaleTierDto,
-} from './keychain-scale-tiers-form';
+import { KeychainScaleTiersForm, type KeychainScaleTierDto } from './keychain-scale-tiers-form';
 
 interface ParamDto {
   key: string;
@@ -42,8 +39,8 @@ export default async function KeychainConfigPage() {
       <header>
         <h1 className="text-3xl font-bold">Configuración de llaveros</h1>
         <p className="text-muted-foreground">
-          Parametrización del flujo de cotización de llaveros: tamaño del batch, escala
-          de markups y valores precargados en cada cotización nueva.
+          Parametrización del flujo de cotización de llaveros: tamaño del batch, escala de markups y
+          valores precargados en cada cotización nueva.
         </p>
       </header>
 
@@ -51,8 +48,8 @@ export default async function KeychainConfigPage() {
         <CardHeader>
           <CardTitle>Tamaño del batch</CardTitle>
           <CardDescription>
-            Define cómo se interpretan los inputs (gramos, minutos, consumos) en la
-            cotización: totales para producir esta cantidad de llaveros.
+            Define cómo se interpretan los inputs (gramos, minutos, consumos) en la cotización:
+            totales para producir esta cantidad de llaveros.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -64,10 +61,9 @@ export default async function KeychainConfigPage() {
         <CardHeader>
           <CardTitle>Markups por escala</CardTitle>
           <CardDescription>
-            Escala fija y contigua de 5 tramos (1-4, 5-24, 25-49, 50-99, 100+),
-            compartida por los productos de catálogo tipo llavero y el cotizador de
-            llaveros. La escala 1-4 usa la base de piezas individual; el resto la base de
-            tanda ÷ 5. Solo se edita el markup.
+            Escala fija y contigua de 5 tramos (1-4, 5-24, 25-49, 50-99, 100+) del cotizador de
+            llaveros personalizados. Las tandas completas usan el markup de la escala de la cantidad
+            total y los sueltos el de 1-4. Solo se edita el markup.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -79,8 +75,8 @@ export default async function KeychainConfigPage() {
         <CardHeader>
           <CardTitle>Valores precargados</CardTitle>
           <CardDescription>
-            Pieza, insumos y tiempos que aparecen por default al abrir una cotización de
-            llaveros nueva. Sirven como punto de partida — el vendedor puede editarlos.
+            Pieza, insumos y tiempos que aparecen por default al abrir una cotización de llaveros
+            nueva. Sirven como punto de partida — el vendedor puede editarlos.
           </CardDescription>
         </CardHeader>
         <CardContent>
