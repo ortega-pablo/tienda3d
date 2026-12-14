@@ -90,6 +90,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                     componentLines.push(`${qty} × ${name}`);
                   }
                   const showComponents = componentLines.length >= 2;
+                  const keychainLot = describeKeychainLot(i.adhocPayload);
                   const rows = [
                     <tr key={i.id}>
                       <td className="py-3 pr-4">
@@ -97,9 +98,11 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                         <div className="text-xs text-muted-foreground">
                           {i.productId
                             ? 'Producto del catálogo'
-                            : i.adhocPayload?.templateKind === 'KEYCHAIN'
-                              ? `Llavero — tier ${i.adhocPayload.tierLabel ?? ''} (markup ${i.adhocPayload.appliedMarkupPct}%)`
-                              : 'Pieza a medida'}
+                            : keychainLot
+                              ? `Llaveros personalizados — ${keychainLot}`
+                              : i.adhocPayload?.templateKind === 'KEYCHAIN'
+                                ? `Llavero — tier ${i.adhocPayload.tierLabel ?? ''} (markup ${i.adhocPayload.appliedMarkupPct}%)`
+                                : 'Pieza a medida'}
                         </div>
                         {i.colors?.map((c) => (
                           <div
@@ -125,6 +128,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                           </ul>
                         )}
                         {i.adhocPayload?.templateKind === 'KEYCHAIN' &&
+                          !keychainLot &&
                           typeof i.adhocPayload.batchSize === 'number' &&
                           i.adhocPayload.batchSize > 1 && (
                             <div className="mt-1 inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-[10px] font-medium text-primary">
@@ -136,7 +140,17 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                       <td className="py-3 pr-4 text-right font-mono text-muted-foreground">
                         {formatMoney(i.unitCost)}
                       </td>
-                      <td className="py-3 pr-4 text-right font-mono">{formatMoney(i.unitPrice)}</td>
+                      <td className="py-3 pr-4 text-right font-mono">
+                        {formatMoney(i.unitPrice)}
+                        {keychainLot && (
+                          <div
+                            className="text-[10px] font-sans text-muted-foreground"
+                            title="Las tandas y los sueltos tienen precios distintos: el cliente ve solo el total."
+                          >
+                            promedio
+                          </div>
+                        )}
+                      </td>
                       <td
                         className="py-3 pr-4 text-right font-mono text-emerald-700 dark:text-emerald-300"
                         title="Ganancia de bolsillo por unidad — snapshot al crear la cotización."
@@ -290,4 +304,22 @@ function Row({ label, value }: { label: string; value: string }) {
       <span className="text-right">{value}</span>
     </div>
   );
+}
+
+/**
+ * "7 tandas de 5 (escala 25-49) + 2 sueltos" de un llavero personalizado por tandas
+ * (F24·1). null en los demás ítems y en las cotizaciones de llaveros anteriores.
+ */
+function describeKeychainLot(payload: QuoteDto['items'][number]['adhocPayload']): string | null {
+  if (payload?.templateKind !== 'KEYCHAIN' || typeof payload.batches !== 'number') return null;
+  const parts: string[] = [];
+  if (payload.batches > 0) {
+    const scale = payload.tierLabel ? ` (escala ${payload.tierLabel})` : '';
+    parts.push(
+      `${payload.batches} ${payload.batches === 1 ? 'tanda' : 'tandas'} de ${payload.batchSize ?? ''}${scale}`,
+    );
+  }
+  const loose = payload.loose ?? 0;
+  if (loose > 0) parts.push(`${loose} ${loose === 1 ? 'suelto' : 'sueltos'}`);
+  return parts.join(' + ');
 }

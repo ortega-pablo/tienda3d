@@ -1937,6 +1937,7 @@ _Go Cuotas:_
     - El PDF muestra ese renglón con cantidad y total, sin precio unitario, sin piezas ni insumos y sin la nota de la tanda.
     - El detalle de la cotización en el panel muestra el desglose completo.
   - Cierra cuando: un test del PDF prueba que el renglón no trae precio unitario ni componentes, y el detalle del panel muestra tandas y sueltos.
+  - Hecho así: el ítem ya era uno solo desde F24·1. El PDF arma cada renglón con una función pura (`pdf-item-row.ts`, con su test): un llavero con `batches` va sin precio unitario, sin componentes y sin la nota de tanda; los de antes de F24 se ven como se emitieron. En el panel, el renglón dice "Llaveros personalizados — 7 tandas de 5 (escala 25-49) + 2 sueltos" y marca el precio unitario como promedio, y el desglose del admin muestra tandas × precio, sueltos × precio y el costo y precio de cada base.
 - [ ] **F24·3 [t3d] Un llavero de catálogo se cotiza como cualquier producto**
   - Para qué: que un llavero que no es personalizado use el markup de su categoría, como el resto del catálogo.
   - Qué hacer:

@@ -114,6 +114,10 @@ imprimen en placa y el precio por unidad cae fuerte con la cantidad.
   markup de la escala de la cantidad total. Los sueltos se cobran al precio de
   un llavero individual, con el markup de 1–4. Ej.: 37 llaveros son 7 tandas
   de 25–49 y 2 sueltos. Las piezas individuales son obligatorias.
+- **Un solo renglón para el cliente**: la cotización lleva un ítem con la
+  cantidad total; el PDF lo muestra con cantidad y total, sin precio unitario ni
+  piezas. Las tandas, los sueltos y el precio de cada uno quedan en el desglose
+  del administrador.
 - **Tabla de precios por escala**: con un solo cálculo, el vendedor ve el precio
   de un llavero suelto y el de una tanda en _todas_ las escalas a la vez. Sirve
   para mostrarle al cliente el incentivo de saltar de escala.
@@ -146,7 +150,8 @@ BORRADOR ──► ENVIADA ──► ACEPTADA
 
 - **PDF de cotización** con el logo del taller, datos del cliente, itemizado con
   desglose de componentes por ítem, cargo de diseño separado, subtotal,
-  descuento y total.
+  descuento y total. Los llaveros personalizados van en un solo renglón, sin
+  precio unitario.
 - **Desglose "por qué este precio"** (solo administradores): cada ítem guarda un
   snapshot completo del cálculo —filamento, máquina, mano de obra, contingencia,
   reinversión, markup aplicado, comisión, régimen, IVA y el paso de redondeo— tal

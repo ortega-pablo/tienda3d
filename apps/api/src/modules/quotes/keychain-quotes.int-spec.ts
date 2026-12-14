@@ -2,6 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 import type { TestingModule } from '@nestjs/testing';
 import type { AdhocItemPayload, QuoteItemPricingBreakdown } from '@tienda3d/shared';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { PdfService } from './pdf.service';
+import { pdfItemRow } from './pdf-item-row';
 import { QuotesService } from './quotes.service';
 import { bootTestApp, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 
@@ -122,6 +124,19 @@ describe('[int] Llaveros personalizados por tandas y sueltos', () => {
     expect(design).toBeGreaterThan(0);
     expect(Number(item!.lineTotal)).toBe(7 * kc.batchPrice! + 2 * kc.individualPrice + design);
     expect(Number(item!.quantity)).toBe(37);
+
+    // F24·2: el cliente ve un renglón con cantidad y total, sin precio unitario.
+    const dto = await quotes.get(quote.id);
+    expect(pdfItemRow(dto.items[0]!)).toMatchObject({
+      quantity: '37',
+      unitPrice: null,
+      subtotal: 7 * kc.batchPrice! + 2 * kc.individualPrice,
+      components: [],
+      batchNote: null,
+      designSurcharge: design,
+    });
+    const pdf = await moduleRef.get(PdfService).generateQuotePdf(dto);
+    expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
   });
 
   it('sin piezas individuales no se cotiza', async () => {
