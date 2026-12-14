@@ -19,4 +19,4 @@ export type {
 export type QuoteSummaryDto = SharedQuoteSummaryDto<Date>;
 export type QuoteDto = SharedQuoteDto<Date>;
 
-export type { QuoteCreateInput, QuoteItemInput } from './quotes.input';
+export type { AdhocItemInput, QuoteCreateInput, QuoteItemInput } from './quotes.input';

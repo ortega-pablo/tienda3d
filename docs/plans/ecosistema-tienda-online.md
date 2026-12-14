@@ -1929,6 +1929,7 @@ _Go Cuotas:_
     - Las piezas individuales son obligatorias, en el formulario y en el servidor.
     - La tabla "Precios por escala" muestra el precio individual y el de la tanda de cada escala, y la composición de la cantidad pedida.
   - Cierra cuando: hay tests de la regla (4, 5, 37 y 50 llaveros) y de integración de la cotización y de la tabla, y una cotización de 37 llaveros da 7 tandas y 2 sueltos.
+  - Hecho así: `splitKeychainLot` y `keychainLotTotal` (`keychain-scale-tiers/keychain-lot.ts`) son la regla. `QuotesService.buildKeychainRow` arma el renglón con dos bases (`keychainCosts`): un llavero con sus piezas individuales y una tanda con la placa entera, más insumos, armado y gestión × N; cada una pasa por `computeUnitPrice` con su markup, así que el redondeo es por tanda y por suelto. El ítem guarda el promedio por llavero en `unitPrice` y el desglose en `pricingBreakdown.keychain`. `keychainMatrix` devuelve el precio de un suelto y el de una tanda por escala. El cotizador exige piezas individuales, y las de la tanda desde la primera tanda.
 - [ ] **F24·2 [t3d] El cliente ve un solo renglón de llaveros personalizados**
   - Para qué: que la cotización que recibe el cliente diga "Llaveros personalizados × 37" con su total, y que el desglose quede para el admin.
   - Qué hacer:

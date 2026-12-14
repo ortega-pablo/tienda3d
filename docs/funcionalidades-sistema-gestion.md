@@ -108,12 +108,15 @@ imprimen en placa y el precio por unidad cae fuerte con la cantidad.
   | 50 – 99   | 50 %   |
   | 100 o más | 35 %   |
 
-- **Doble base de costo**: para 1–4 unidades se usa la pieza individual; para 5
-  o más, la placa completa dividida por el tamaño de tanda configurado. Los
-  insumos y los tiempos de armado no se dividen, porque son por unidad.
-- **Matriz comparativa**: con un solo cálculo, el vendedor ve el precio unitario
-  y el total en _todas_ las escalas a la vez. Sirve para mostrarle al cliente el
-  incentivo de saltar de escala sin recalcular pedido por pedido.
+- **Tandas y sueltos**: el pedido se arma con tandas completas (la placa del
+  tamaño de tanda configurado) y sueltos. Cada tanda se cobra al precio de la
+  placa entera, con los insumos, el armado y la gestión de cada llavero, y el
+  markup de la escala de la cantidad total. Los sueltos se cobran al precio de
+  un llavero individual, con el markup de 1–4. Ej.: 37 llaveros son 7 tandas
+  de 25–49 y 2 sueltos. Las piezas individuales son obligatorias.
+- **Tabla de precios por escala**: con un solo cálculo, el vendedor ve el precio
+  de un llavero suelto y el de una tanda en _todas_ las escalas a la vez. Sirve
+  para mostrarle al cliente el incentivo de saltar de escala.
 - **Valores por defecto configurables**: pieza, gramaje, minutos, filamento,
   insumos y tiempos se precargan desde una configuración central, y el vendedor
   los ajusta en cada cotización.

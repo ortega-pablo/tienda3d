@@ -1,5 +1,10 @@
 # Plan: Producto de catálogo tipo llavero (+ unificación posterior con ADHOC)
 
+> **Reemplazado (2026-12-12) por F24 del plan de unificación (D24):** el cotizador
+> de llaveros personalizados cobra tandas completas y sueltos (ya no divide la
+> tanda por llavero) y el llavero de catálogo pasa a ser un producto común. Lo de
+> abajo queda como historia.
+>
 > Plan vivo. Marcar tareas con `[x]` a medida que se avanza para que el proceso
 > sea retomable. Cada fase tiene su bloque **Tests / verificación** — no pasar a
 > la fase siguiente hasta que la anterior verifique en verde.
@@ -19,7 +24,7 @@
 > (api + web + shared) y `pnpm api test` con 94/94 tests (incluye los nuevos
 > `select-pieces` y `keychain-scale-tiers`). **Pendiente de correr por el
 > usuario contra una DB/app real**: aplicar la migración (`prisma migrate
-> deploy`) + `prisma:seed`, y el checklist de QA manual de A8 (cálculo
+deploy`) + `prisma:seed`, y el checklist de QA manual de A8 (cálculo
 > end-to-end en el navegador). El repo no tiene ESLint v9 configurado, así que
 > `lint` falla igual que antes de este trabajo — no es una regresión. La Parte B
 > queda sin empezar por diseño (post-estabilización de A).
@@ -93,7 +98,7 @@ que para productos estándar. No se toca el motor.
 **Verificación de comportamiento** (markups de ejemplo 100/80/60/50/35):
 
 | qty | escala | base       | markup |
-|-----|--------|------------|--------|
+| --- | ------ | ---------- | ------ |
 | 1   | 1-4    | individual | 100    |
 | 3   | 1-4    | individual | 100    |
 | 5   | 5-24   | tanda ÷ 5  | 80     |
@@ -137,6 +142,7 @@ que para productos estándar. No se toca el motor.
       Estructura inmutable (5 filas), solo `markupPct` editable después.
 
 ### Tests / verificación A1
+
 - [ ] `pnpm api prisma:generate` sin errores; `pnpm -r typecheck` en verde.
 - [ ] Migración aplica limpia sobre una DB con datos: `pnpm api prisma:migrate:deploy`.
 - [ ] **Query de regresión**: `SELECT count(*) FROM products WHERE kind <> 'STANDARD'`
@@ -158,8 +164,10 @@ que para productos estándar. No se toca el motor.
       Materiales, armado, gestión y marketing **nunca** se filtran ni dividen.
 
 ### Tests / verificación A2
+
 Archivo: `apps/api/src/modules/costing/costing.calculator.spec.ts` (o un spec
 nuevo `select-pieces.spec.ts` para el helper puro).
+
 - [ ] `selectPieces` con `scope=INDIVIDUAL` descarta las piezas BATCH y no toca gramos/minutos.
 - [ ] `selectPieces` con `scope=BATCH, divideBy=5` deja solo piezas BATCH con
       `grams` y `printMinutes` divididos por 5, y `quantity` de materiales **sin** tocar.
@@ -188,8 +196,10 @@ nuevo `select-pieces.spec.ts` para el helper puro).
 - [ ] Registrar el módulo en `app.module.ts`.
 
 ### Tests / verificación A3
+
 Archivo: `apps/api/src/modules/keychain-scale-tiers/keychain-scale-tiers.service.spec.ts`
 (espeja [keychain-tiers.service.spec.ts](../../apps/api/src/modules/keychain-tiers/keychain-tiers.service.spec.ts)).
+
 - [ ] `findApplicable`: `1→1-4`, `4→1-4`, `5→5-24`, `24→5-24`, `25→25-49`,
       `49→25-49`, `50→50-99`, `99→50-99`, `100→100+`, `9999→100+`.
 - [ ] `findApplicable` cubre **todo** entero `≥1` sin huecos (loop 1..200, siempre resuelve una fila).
@@ -213,6 +223,7 @@ Archivo: `apps/api/src/modules/keychain-scale-tiers/keychain-scale-tiers.service
 - [ ] El getter de detalle de producto incluye `kind` y el `scope` por pieza en el DTO.
 
 ### Tests / verificación A4
+
 - [ ] `pnpm -r typecheck` en verde tras el cambio de tipos del DTO/payload.
 - [ ] **QA manual (API)**: `POST /products` con `kind=KEYCHAIN` y solo piezas
       INDIVIDUAL → 400 (falta la sección tanda). Con ambas secciones → 201.
@@ -241,30 +252,33 @@ Archivo: `apps/api/src/modules/keychain-scale-tiers/keychain-scale-tiers.service
       pisando al tier si el cliente tiene override.
 
 ### Tests / verificación A5
+
 Archivo: `apps/api/src/modules/pricing/pricing.engine.spec.ts` (unidad del motor)
-+ QA manual para el end-to-end (el repo no tiene harness de integración Prisma;
-ver nota al pie).
-- [ ] Unidad del motor: dado un `costIndiv` y `costBatchUnit` fijos, `engine.price`
+
+- QA manual para el end-to-end (el repo no tiene harness de integración Prisma;
+  ver nota al pie).
+
+* [ ] Unidad del motor: dado un `costIndiv` y `costBatchUnit` fijos, `engine.price`
       con cada `markupPct` produce los 5 precios esperados (comisión/impuestos
       constantes).
-- [ ] **QA manual**: cotizar el mismo producto llavero con `qty=3` y `qty=5` →
+* [ ] **QA manual**: cotizar el mismo producto llavero con `qty=3` y `qty=5` →
       `qty=3` usa base individual + markup 1-4; `qty=5` usa base tanda ÷5 +
       markup 5-24 (precios distintos, escala visible en el detalle).
-- [ ] **QA manual (linealidad)**: `qty=5` vs `qty=10` → `lineTotal` exactamente
+* [ ] **QA manual (linealidad)**: `qty=5` vs `qty=10` → `lineTotal` exactamente
       ×2 (misma escala 5-24).
-- [ ] **QA manual (salto de escala)**: `qty=24` vs `qty=25` → cambia el markup
+* [ ] **QA manual (salto de escala)**: `qty=24` vs `qty=25` → cambia el markup
       (5-24 → 25-49), misma base tanda.
-- [ ] **QA manual (cliente con override)**: cliente con `customMarkupPct` pisa
+* [ ] **QA manual (cliente con override)**: cliente con `customMarkupPct` pisa
       el markup del tier.
 
 ## Fase A6 — Frontend: alta y formulario
 
 - [ ] `products-list.tsx`
-      ([products-list.tsx:92](../../apps/web/src/app/(protected)/productos/products-list.tsx#L92)):
+      ([products-list.tsx:92](<../../apps/web/src/app/(protected)/productos/products-list.tsx#L92>)):
       segundo botón "Nuevo producto tipo llavero" → `/productos/nuevo-llavero`
       (gate `canWrite`).
 - [ ] Página `productos/nuevo-llavero/page.tsx`: clon de
-      [nuevo/page.tsx](../../apps/web/src/app/(protected)/productos/nuevo/page.tsx)
+      [nuevo/page.tsx](<../../apps/web/src/app/(protected)/productos/nuevo/page.tsx>)
       que renderiza `<ProductEditor mode="create" variant="keychain" />`.
 - [ ] `ProductEditor` (`productos/[id]/product-editor.tsx`): prop
       `variant?: 'standard' | 'keychain'` (default `standard`). Estado suma
@@ -280,6 +294,7 @@ ver nota al pie).
       renderiza en modo keychain (dos secciones) para editar llaveros existentes.
 
 ### Tests / verificación A6
+
 - [ ] `pnpm web typecheck` y `pnpm web lint` en verde.
 - [ ] **QA manual**: el botón nuevo aparece solo con permiso `product:write`.
 - [ ] **QA manual**: alta de un llavero con ambas secciones → guarda y redirige
@@ -301,6 +316,7 @@ ver nota al pie).
 - [ ] Link/acceso desde `/parametros` a la nueva grilla.
 
 ### Tests / verificación A7
+
 - [ ] `pnpm web typecheck` / `pnpm web lint` en verde.
 - [ ] **QA manual**: cambiar un markup en parámetros se refleja en la grilla del
       panel de precios del producto.
@@ -376,6 +392,7 @@ ver nota al pie).
       tenga base propia (opcional; si no se carga, `1-4` cae a tanda ÷ N con nota).
 
 ### Tests / verificación B1
+
 - [ ] Specs de `quotes` existentes de keychain siguen pasando tras repuntar la grilla.
 - [ ] Nuevo spec: `findApplicable` del ADHOC devuelve la fila contigua correcta
       para `qty` no múltiplo de 5 (p.ej. `qty=7 → 5-24`).
@@ -393,6 +410,7 @@ ver nota al pie).
 - [ ] Matriz de precios lee la grilla nueva.
 
 ### Tests / verificación B2
+
 - [ ] `pnpm web typecheck` / `pnpm web lint` en verde.
 - [ ] **QA manual**: la matriz del cotizador ADHOC coincide con la grilla del
       panel del producto de catálogo para los mismos inputs.
@@ -408,6 +426,7 @@ ver nota al pie).
       unificación como completada.
 
 ### Tests / verificación B3
+
 - [ ] `pnpm -r typecheck` y `pnpm -r test` en verde tras el retiro.
 - [ ] Búsqueda global sin referencias colgadas a `KeychainTier` /
       `keychain-tiers` (salvo en changelog/docs).
