@@ -128,6 +128,15 @@ interface Preview {
   designSurcharge: number;
   /** Avisos del motor: filamento sin precio, comisión faltante, etc. */
   warnings?: string[];
+  /** Llavero personalizado (F24·1): tandas al precio de tanda y sueltos al individual. */
+  keychain?: {
+    batchSize: number;
+    batches: number;
+    loose: number;
+    scaleLabel: string;
+    batchPrice: number | null;
+    individualPrice: number;
+  };
 }
 
 /**
@@ -158,17 +167,18 @@ export interface KeychainDefaultsLite {
   materials: Array<{ materialId: string; quantity: number; sortOrder: number }>;
 }
 
-interface KeychainMatrixRow {
-  tierId: string;
-  tierLabel: string;
-  minQty: number;
-  maxQty: number | null;
-  markupPct: number;
-  unitPrice: number;
-  unitProfit: number;
-  lineTotal: number;
-  designSurcharge: number;
-  warnings?: string[];
+/** Tabla "Precios por escala" (F24·1): un llavero suelto y una tanda por escala. */
+interface KeychainMatrix {
+  batchSize: number;
+  individualPrice: number;
+  tiers: Array<{
+    tierId: string;
+    tierLabel: string;
+    minQty: number;
+    maxQty: number | null;
+    markupPct: number;
+    batchPrice: number | null;
+  }>;
 }
 
 /**
@@ -418,7 +428,7 @@ export function RapidQuoteForm({
    * una fila por grupo en lugar del card unitario.
    */
   const [groupPreviews, setGroupPreviews] = useState<GroupPreviewRow[] | null>(null);
-  const [matrix, setMatrix] = useState<KeychainMatrixRow[] | 'loading' | 'error' | null>(null);
+  const [matrix, setMatrix] = useState<KeychainMatrix | 'loading' | 'error' | null>(null);
   const [saving, setSaving] = useState(false);
 
   // El payload que se manda al backend es el MISMO tipo que valida el
@@ -495,9 +505,7 @@ export function RapidQuoteForm({
         quantity: qty,
         payload: {
           pieces: batchPieces.map(toPiece),
-          ...(isKeychain && individualPieces.length > 0
-            ? { individualPieces: individualPieces.map(toPiece) }
-            : {}),
+          ...(isKeychain ? { individualPieces: individualPieces.map(toPiece) } : {}),
           materials: mts.map((m) => ({
             materialId: m.materialId,
             quantity: Number(m.quantity || '1'),
@@ -605,7 +613,7 @@ export function RapidQuoteForm({
       // único item (las tiers son sobre un payload de keychain unitario).
       if (isKeychain && items.length === 1) {
         try {
-          const m = await api<{ tiers: KeychainMatrixRow[] }>('/quotes/keychain-matrix', {
+          const m = await api<KeychainMatrix>('/quotes/keychain-matrix', {
             method: 'POST',
             body: {
               channelId,
@@ -613,7 +621,7 @@ export function RapidQuoteForm({
               payload: items[0]!.payload,
             },
           });
-          setMatrix(m.tiers);
+          setMatrix(m);
         } catch {
           setMatrix('error');
         }
@@ -796,8 +804,24 @@ export function RapidQuoteForm({
       (groups.some((g) => groupHasContent(g.id)) || orphanHasContent)
     : pieces.some((p) => p.filamentId && Number(p.grams || '0') > 0);
 
+  // Llavero personalizado (F24·1): el lote se arma en tandas completas y sueltos. Las
+  // piezas individuales son obligatorias (dan el precio de los sueltos) y las de la
+  // tanda hacen falta desde la primera tanda.
+  const keychainBatches = isKeychain ? Math.floor(qtyNumber / batchSize) : 0;
+  const keychainLoose = isKeychain ? qtyNumber - keychainBatches * batchSize : 0;
+  const hasScopedPiece = (scope: PieceDraft['scope']) =>
+    pieces.some((p) => p.scope === scope && p.filamentId && Number(p.grams || '0') > 0);
+  const keychainPiecesIssue = !isKeychain
+    ? null
+    : !hasScopedPiece('INDIVIDUAL')
+      ? 'Cargá las piezas de un llavero individual: definen el precio de los sueltos.'
+      : keychainBatches > 0 && !hasScopedPiece('BATCH')
+        ? `Cargá las piezas de la tanda: con ${batchSize} o más llaveros se cobran tandas.`
+        : null;
+
   const isFormValid =
     customer.name.trim().length > 0 &&
+    keychainPiecesIssue == null &&
     (hasMultipleGroups ? groupsValid : isQtyValid && description.trim().length > 0 && groupsValid);
 
   return (
@@ -1045,7 +1069,12 @@ export function RapidQuoteForm({
                 </span>
                 <span className="text-muted-foreground">
                   Markup {activeKeychainTier.markupPct}% ·{' '}
-                  {qtyNumber < 5 ? 'base individual' : `base tanda ÷ ${batchSize}`}
+                  {keychainBatches === 0
+                    ? 'todos sueltos, al precio individual'
+                    : `${keychainBatches} ${keychainBatches === 1 ? 'tanda' : 'tandas'} de ${batchSize}` +
+                      (keychainLoose > 0
+                        ? ` + ${keychainLoose} ${keychainLoose === 1 ? 'suelto' : 'sueltos'}`
+                        : '')}
                 </span>
               </div>
             )}
@@ -1062,8 +1091,8 @@ export function RapidQuoteForm({
                     <div>
                       <p className="text-sm font-medium">Piezas — producto individual</p>
                       <p className="text-xs text-muted-foreground">
-                        Piezas para imprimir 1 llavero. Base del precio para 1-4 unidades (opcional
-                        — si la dejás vacía, 1-4 usa la tanda ÷ {batchSize}).
+                        Piezas para imprimir 1 llavero (obligatorias). Dan el precio de los llaveros
+                        sueltos, los que no completan una tanda.
                       </p>
                     </div>
                     <Button variant="outline" size="sm" onClick={() => addPiece('INDIVIDUAL')}>
@@ -1083,8 +1112,8 @@ export function RapidQuoteForm({
                     <div>
                       <p className="text-sm font-medium">Piezas — tanda (placa de {batchSize})</p>
                       <p className="text-xs text-muted-foreground">
-                        Piezas del mismo llavero dispuestas en una placa de {batchSize}. Base del
-                        precio para 5 o más (se divide por {batchSize}).
+                        La placa entera de {batchSize} llaveros. Da el precio de cada tanda
+                        completa, con insumos, armado y gestión por cada llavero de la tanda.
                       </p>
                     </div>
                     <Button variant="outline" size="sm" onClick={() => addPiece('BATCH')}>
@@ -1233,7 +1262,10 @@ export function RapidQuoteForm({
         </Card>
 
         <div className="flex justify-between gap-2">
-          <Button variant="outline" onClick={calc}>
+          {keychainPiecesIssue && (
+            <p className="mr-auto text-xs text-destructive">{keychainPiecesIssue}</p>
+          )}
+          <Button variant="outline" onClick={calc} disabled={keychainPiecesIssue != null}>
             Calcular precio
           </Button>
           <Button onClick={submit} disabled={!isFormValid || saving}>
@@ -1295,14 +1327,22 @@ export function RapidQuoteForm({
                 ) : (
                   <>
                     <Row label="Costo unitario" value={formatMoney(preview.unitCost)} />
-                    {isKeychain && (
-                      <p className="rounded-md bg-muted/40 px-2 py-1 text-[11px] text-muted-foreground">
-                        {qtyNumber < 5
-                          ? 'Base individual (piezas para 1 unidad).'
-                          : `Base tanda: piezas de la placa ÷ ${batchSize}. Insumos y adicionales por unidad.`}
-                      </p>
+                    {preview.keychain && preview.keychain.batches > 0 && (
+                      <Row
+                        label={`Tandas de ${preview.keychain.batchSize} (escala ${preview.keychain.scaleLabel})`}
+                        value={`${preview.keychain.batches} × ${formatMoney(preview.keychain.batchPrice ?? 0)}`}
+                      />
                     )}
-                    <Row label="Precio unitario" value={formatMoney(preview.unitPrice)} />
+                    {preview.keychain && preview.keychain.loose > 0 && (
+                      <Row
+                        label="Llaveros sueltos (precio individual)"
+                        value={`${preview.keychain.loose} × ${formatMoney(preview.keychain.individualPrice)}`}
+                      />
+                    )}
+                    <Row
+                      label={preview.keychain ? 'Precio promedio por llavero' : 'Precio unitario'}
+                      value={formatMoney(preview.unitPrice)}
+                    />
                     <div className="flex justify-between rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1">
                       <span className="text-emerald-700 dark:text-emerald-300">
                         Ganancia / unidad
@@ -1339,47 +1379,49 @@ export function RapidQuoteForm({
             <CardHeader>
               <CardTitle>Precios por escala</CardTitle>
               <CardDescription>
-                Precio unitario y precio por placa ({batchSize} llaveros).
+                Las tandas de {batchSize} van al precio de la escala de la cantidad total; lo que no
+                completa una tanda, al precio de un llavero suelto.
               </CardDescription>
             </CardHeader>
             <CardContent>
               {matrix === 'loading' && <p className="text-sm text-muted-foreground">Calculando…</p>}
               {matrix === 'error' && (
-                <p className="text-sm text-destructive">No se pudo cargar la matriz.</p>
+                <p className="text-sm text-destructive">No se pudo cargar la tabla.</p>
               )}
-              {Array.isArray(matrix) && (
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b text-left uppercase tracking-wider text-muted-foreground">
-                      <th className="py-1.5 pr-2 font-medium">Escala</th>
-                      <th className="py-1.5 pr-2 font-medium text-right">Precio unitario</th>
-                      <th className="py-1.5 pr-0 font-medium text-right">Placa × {batchSize}u</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {matrix.map((row) => {
-                      const isActive = activeKeychainTier?.id === row.tierId;
-                      // El primer tier vende por unidad (qty < batchSize), no
-                      // por placas. Para los demás mostramos el precio de una
-                      // placa completa de N unidades al markup de esa escala.
-                      const placaPrice = row.minQty < batchSize ? null : row.unitPrice * batchSize;
-                      return (
+              {typeof matrix === 'object' && (
+                <>
+                  <div className="mb-3 flex justify-between text-xs">
+                    <span className="text-muted-foreground">Llavero suelto (escala 1-4)</span>
+                    <span className="font-mono font-semibold">
+                      {formatMoney(matrix.individualPrice)}
+                    </span>
+                  </div>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b text-left uppercase tracking-wider text-muted-foreground">
+                        <th className="py-1.5 pr-2 font-medium">Escala</th>
+                        <th className="py-1.5 pr-0 font-medium text-right">
+                          Tanda de {matrix.batchSize}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {matrix.tiers.map((row) => (
                         <tr
                           key={row.tierId}
-                          className={isActive ? 'bg-primary/10 font-medium' : ''}
+                          className={
+                            activeKeychainTier?.id === row.tierId ? 'bg-primary/10 font-medium' : ''
+                          }
                         >
                           <td className="py-1.5 pr-2 font-mono">{row.tierLabel}</td>
-                          <td className="py-1.5 pr-2 text-right font-mono">
-                            {formatMoney(row.unitPrice)}
-                          </td>
                           <td className="py-1.5 pr-0 text-right font-mono font-semibold">
-                            {placaPrice == null ? '—' : formatMoney(placaPrice)}
+                            {row.batchPrice == null ? '—' : formatMoney(row.batchPrice)}
                           </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
               )}
             </CardContent>
           </Card>

@@ -80,22 +80,21 @@ export default async function NewKeychainQuotePage({
       <header>
         <h1 className="text-3xl font-bold">Cotización de llaveros</h1>
         <p className="text-muted-foreground">
-          Cotizá llaveros personalizados en <strong>cualquier cantidad</strong> con las
-          escalas contiguas del taller (1-4, 5-24, 25-49, 50-99, 100+). Cada escala aplica
-          su propio markup, editable desde{' '}
-          <span className="font-mono text-xs">/parametros/llaveros</span>.
+          Cotizá llaveros personalizados en <strong>cualquier cantidad</strong> con las escalas
+          contiguas del taller (1-4, 5-24, 25-49, 50-99, 100+). Cada escala aplica su propio markup,
+          editable desde <span className="font-mono text-xs">/parametros/llaveros</span>.
         </p>
         <div className="mt-3 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
           <p>
-            Cargá las piezas en dos secciones: <strong>individual</strong> (para 1
-            llavero, base de 1-4) y <strong>tanda</strong> (la placa de {batchSize}, base
-            de 5+, se divide por {batchSize}). Los <strong>insumos y adicionales son por
-            unidad</strong>. Ej.: para 7 llaveros el precio usa la base de tanda ÷{' '}
-            {batchSize} con el markup de la escala 5-24.
+            Cargá las piezas en dos secciones: <strong>individual</strong> (1 llavero, obligatoria)
+            y <strong>tanda</strong> (la placa de {batchSize}). Los{' '}
+            <strong>insumos, el armado y la gestión son por llavero</strong>. Las tandas completas
+            van al precio de tanda de la escala de la cantidad total y el resto, al precio de un
+            llavero suelto. Ej.: 37 llaveros son 7 tandas de 25-49 y 2 sueltos.
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            El tamaño de la tanda se configura en{' '}
-            <span className="font-mono">/parametros</span> (keychain_batch_size).
+            El tamaño de la tanda se configura en <span className="font-mono">/parametros</span>{' '}
+            (keychain_batch_size).
           </p>
         </div>
       </header>

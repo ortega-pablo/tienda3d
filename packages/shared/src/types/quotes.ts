@@ -41,11 +41,31 @@ export interface QuoteItemPricingContext {
  * precio congelado (no se recalcula). Solo se expone a admins (permiso
  * `parameter:read`).
  */
+/** Cómo se armó un renglón de llaveros personalizados (F24·1): lo ve solo el admin. */
+export interface QuoteItemKeychainBreakdown {
+  batchSize: number;
+  batches: number;
+  loose: number;
+  /** Escala de la cantidad total: su markup es el de la tanda. */
+  scaleLabel: string;
+  scaleMarkupPct: number;
+  /** Markup de la escala 1-4: el de los sueltos. */
+  individualMarkupPct: number;
+  /** Precio de una tanda; null si el pedido no completa ninguna. */
+  batchPrice: number | null;
+  /** Precio de un llavero suelto. */
+  individualPrice: number;
+  batch: { cost: CostingResult; price: PriceLine | null } | null;
+  individual: { cost: CostingResult; price: PriceLine | null };
+}
+
 export interface QuoteItemPricingBreakdown {
   cost: CostingResult;
   /** null si la cotización no tiene canal (precio = costo). */
   price: PriceLine | null;
   context: QuoteItemPricingContext;
+  /** Solo en llaveros personalizados (F24·1). */
+  keychain?: QuoteItemKeychainBreakdown;
 }
 
 export interface QuoteItemDto {
@@ -135,10 +155,9 @@ export interface AdhocItemPayload {
     filamentName?: string;
   }>;
   /**
-   * Solo para llaveros (`templateKind: 'KEYCHAIN'`): piezas para imprimir 1
-   * unidad. Es la base de la escala 1-4. `pieces` pasa a ser la TANDA (placa
-   * de `batchSize`), base de las escalas 5+ (se divide por batchSize). Si está
-   * ausente, la escala 1-4 cae a `pieces` ÷ batchSize (fallback).
+   * Solo para llaveros (`templateKind: 'KEYCHAIN'`), y obligatorias (F24·1): piezas
+   * para imprimir 1 llavero, la base del precio de los sueltos. `pieces` pasa a ser
+   * la TANDA (la placa entera de `batchSize` llaveros).
    */
   individualPieces?: Array<{
     name: string;
@@ -167,21 +186,18 @@ export interface AdhocItemPayload {
    */
   designSurcharge?: number;
   /**
-   * Marca que esta cotización a medida usa el modelo de llaveros (grilla
-   * global contigua `KeychainScaleTier`, escalas 1-4 / 5-24 / 25-49 / 50-99 /
-   * 100+). Acepta cualquier cantidad entera ≥ 1. La escala 1-4 se cotiza con
-   * `individualPieces`; las escalas 5+ con `pieces` (tanda) ÷ batchSize. Los
-   * insumos y adicionales son por unidad (no se dividen). El markup viene de
-   * la escala que cubre la cantidad.
+   * Llavero personalizado (F24·1, D24): las tandas completas se cobran al precio de
+   * tanda (la placa entera, más insumos, armado y gestión por cada llavero, con el
+   * markup de la escala de la cantidad total) y el resto al precio individual (las
+   * `individualPieces`, con el markup de la escala 1-4).
    */
   templateKind?: 'KEYCHAIN';
-  /**
-   * Tamaño de la tanda/placa (snapshot del global param `keychain_batch_size`).
-   * Solo las piezas de la TANDA (`pieces`) se dividen por este valor para las
-   * escalas 5+. Insumos, armado, gestión y `designMinutes` NO se dividen.
-   */
+  /** Llaveros por tanda (snapshot del global param `keychain_batch_size`). */
   batchSize?: number;
-  /** Base usada para esta cantidad: 'INDIVIDUAL' (1-4) o 'BATCH' (5+). */
+  /** Tandas completas y sueltos del pedido (F24·1). Ausentes en las cotizaciones anteriores. */
+  batches?: number;
+  loose?: number;
+  /** Cotizaciones anteriores a F24: la base que se usó, 'INDIVIDUAL' (1-4) o 'BATCH' (5+). */
   pricingBase?: 'INDIVIDUAL' | 'BATCH';
   /** Snapshot del markup aplicado por la escala (informativo / auditoría). */
   appliedMarkupPct?: number;

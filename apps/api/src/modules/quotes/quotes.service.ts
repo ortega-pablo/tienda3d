@@ -20,12 +20,14 @@ import {
   KeychainScaleTiersService,
   type KeychainScaleTierDto,
 } from '../keychain-scale-tiers/keychain-scale-tiers.service';
+import { keychainLotTotal, splitKeychainLot } from '../keychain-scale-tiers/keychain-lot';
 import { PricingEngine } from '../pricing/pricing.engine';
 import { PricingService } from '../pricing/pricing.service';
 import { roundPriceUp } from '../pricing/round-price';
 import type { CustomerPricingProfile, PriceLine, PricingGlobals } from '../pricing/pricing.types';
 import { CategoryTiersService } from '../categories/category-tiers.service';
 import type {
+  AdhocItemInput,
   AdhocItemPayload,
   QuoteCreateInput,
   QuoteDto,
@@ -86,7 +88,34 @@ type BuiltItemRow = {
   row: Prisma.QuoteItemUncheckedCreateWithoutQuoteInput;
   cost: CostingResult;
   line: PriceLine | null;
+  /** Llavero personalizado (F24·1): cómo se armó el renglón. */
+  keychain?: KeychainLotSummary;
 };
+
+/** Tandas y sueltos de un renglón de llaveros personalizados (F24·1). */
+type KeychainLotSummary = {
+  batchSize: number;
+  batches: number;
+  loose: number;
+  scaleLabel: string;
+  batchPrice: number | null;
+  individualPrice: number;
+};
+
+/** Flags del cliente que mueven el motor en una cotización a medida (sin producto). */
+function adhocProfile(customerCtx: ResolvedCustomerContext | null): CustomerPricingProfile | null {
+  return customerCtx
+    ? {
+        skipChannelCommission: customerCtx.customer.skipChannelCommission,
+        skipMarketing: customerCtx.customer.skipMarketing,
+        skipRegime: customerCtx.customer.skipRegime,
+        skipReinvestment: customerCtx.customer.skipReinvestment,
+      }
+    : null;
+}
+
+/** Centavos: el precio promedio de un lote de llaveros no siempre es redondo. */
+const cents = (value: number) => Math.round(value * 100) / 100;
 
 type ResolvedCustomerContext = {
   customer: CustomerWithRelations;
@@ -568,11 +597,16 @@ export class QuotesService {
     /** Cargo de diseño grossed-up para mostrar separado del unitPrice × qty. */
     designSurcharge: number;
     warnings: string[];
+    keychain?: KeychainLotSummary;
   }> {
     const customerCtx = customerId ? await this.resolveCustomerContext(customerId, [item]) : null;
     // El cliente ya no lleva canal default — el form siempre manda channelId.
     const effectiveChannel = channelId ?? null;
-    const { row, cost, line } = await this.buildItemRow(item, effectiveChannel, customerCtx);
+    const { row, cost, line, keychain } = await this.buildItemRow(
+      item,
+      effectiveChannel,
+      customerCtx,
+    );
     const designSurcharge =
       row.adhocPayload &&
       typeof row.adhocPayload === 'object' &&
@@ -587,101 +621,79 @@ export class QuotesService {
       lineTotal: Number(row.lineTotal),
       designSurcharge,
       warnings: collectWarnings(cost, line),
+      ...(keychain ? { keychain } : {}),
     };
   }
 
   /**
-   * Devuelve precio por unidad y total para cada escala de llaveros, con el
-   * mismo payload. Se itera la grilla contigua `KeychainScaleTier` con un qty
-   * representativo por escala (el minQty); el caller pinta la fila y el cliente
-   * decide en qué escala cotizar.
-   *
-   * Compartimos `buildItemRow` para no duplicar costing/comisión/régimen:
-   * cada fila se calcula como si fuese una cotización ADHOC con esa qty,
-   * solo que NO se persiste (descartamos el resultado luego de leer los
-   * campos relevantes).
+   * Tabla "Precios por escala" del cotizador de llaveros (F24·1): el precio de un
+   * llavero suelto (piezas individuales, markup de 1-4) y, en cada escala desde la
+   * primera tanda, el precio de una tanda con su markup. No persiste nada.
    */
   async keychainMatrix(input: {
     channelId: string;
     customerId?: string | null;
-    payload: {
-      pieces: Array<{ name: string; grams: number; printMinutes: number; filamentId: string }>;
-      individualPieces?: Array<{
-        name: string;
-        grams: number;
-        printMinutes: number;
-        filamentId: string;
-      }>;
-      materials: Array<{ materialId: string; quantity: number }>;
-      assemblyMinutes: number;
-      managementMinutes: number;
-      designMinutes?: number;
-    };
+    payload: AdhocItemPayload;
   }): Promise<{
+    batchSize: number;
+    individualPrice: number;
     tiers: Array<{
       tierId: string;
       tierLabel: string;
       minQty: number;
       maxQty: number | null;
       markupPct: number;
-      unitPrice: number;
-      unitProfit: number;
-      lineTotal: number;
-      designSurcharge: number;
-      warnings: string[];
+      batchPrice: number | null;
     }>;
+    warnings: string[];
   }> {
-    const tiers = await this.keychainScaleTiers.list();
-    if (tiers.length === 0) {
-      return { tiers: [] };
-    }
+    const cache = this.newBuildCache();
+    const [tiers, batchSize] = await Promise.all([cache.getScaleTiers(), cache.getBatchSize()]);
+    const individualTier = KeychainScaleTiersService.resolveApplicable(tiers, 1);
+    if (!individualTier) return { batchSize, individualPrice: 0, tiers: [], warnings: [] };
 
     const customerCtx = input.customerId
       ? await this.resolveCustomerContext(input.customerId, [])
       : null;
-
-    const cache = this.newBuildCache();
+    const costs = await this.keychainCosts(input.payload, batchSize);
+    const individual = await this.keychainPrice(
+      costs.individual,
+      individualTier.markupPct,
+      0,
+      input.channelId,
+      customerCtx,
+      cache,
+    );
     const rows = await Promise.all(
-      tiers.map(async (tier) => {
-        // Usamos el minQty como cantidad representativa de la escala.
-        const item = {
-          type: 'ADHOC' as const,
-          description: 'Llavero personalizado',
-          quantity: tier.minQty,
-          payload: {
-            ...input.payload,
-            templateKind: 'KEYCHAIN' as const,
-          },
-        };
-        const { row, cost, line } = await this.buildItemRow(
-          item,
-          input.channelId,
-          customerCtx,
-          cache,
-        );
-        const adhocPayload = row.adhocPayload as {
-          designSurcharge?: number;
-          appliedMarkupPct?: number;
-        } | null;
-        const designSurcharge =
-          adhocPayload && typeof adhocPayload.designSurcharge === 'number'
-            ? adhocPayload.designSurcharge
-            : 0;
+      tiers.map(async (t) => {
+        const hasBatches = t.maxQty == null || t.maxQty >= batchSize;
+        const batch =
+          costs.batch && hasBatches
+            ? await this.keychainPrice(
+                costs.batch,
+                t.markupPct,
+                0,
+                input.channelId,
+                customerCtx,
+                cache,
+              )
+            : null;
         return {
-          tierId: tier.id,
-          tierLabel: KeychainScaleTiersService.tierLabel(tier),
-          minQty: tier.minQty,
-          maxQty: tier.maxQty,
-          markupPct: tier.markupPct,
-          unitPrice: Number(row.unitPrice),
-          unitProfit: Number(row.unitProfit ?? 0),
-          lineTotal: Number(row.lineTotal),
-          designSurcharge,
-          warnings: collectWarnings(cost, line),
+          tierId: t.id,
+          tierLabel: KeychainScaleTiersService.tierLabel(t),
+          minQty: t.minQty,
+          maxQty: t.maxQty,
+          markupPct: t.markupPct,
+          batchPrice: batch?.unitPrice ?? null,
         };
       }),
     );
-    return { tiers: rows };
+    return {
+      batchSize,
+      individualPrice: individual.unitPrice,
+      tiers: rows,
+      warnings: collectWarnings(costs.individual, individual.line),
+    };
   }
 
   // ----- internals -----
@@ -820,50 +832,13 @@ export class QuotesService {
       };
     }
 
-    // ADHOC
-    const isKeychain = item.payload.templateKind === 'KEYCHAIN';
-    if (isKeychain && (!Number.isInteger(item.quantity) || item.quantity < 1)) {
-      throw new BadRequestException('La cantidad de llaveros debe ser un entero ≥ 1');
+    // ADHOC. Los llaveros personalizados se cotizan por tandas y sueltos (F24·1).
+    if (item.payload.templateKind === 'KEYCHAIN') {
+      return this.buildKeychainRow(item, channelId, customerCtx, cache);
     }
 
-    const [designHourCost, batchSize, scaleTiers] = await Promise.all([
-      cache.getDesignHourCost(),
-      isKeychain ? cache.getBatchSize() : Promise.resolve(1),
-      isKeychain ? cache.getScaleTiers() : Promise.resolve([]),
-    ]);
-
-    // Modelo de llaveros: la escala (grilla contigua) y la base dependen de la
-    // cantidad. 1-4 usa `individualPieces` (piezas para 1 unidad); 5+ usa la
-    // tanda (`pieces`) ÷ batchSize. Insumos y adicionales NO se dividen: son
-    // por unidad. `designMinutes` es cargo plano aparte.
-    let keychainScale: { markupPct: number; minQty: number; maxQty: number | null } | null = null;
-    let pricingBase: 'INDIVIDUAL' | 'BATCH' | null = null;
-    let costingPieces = item.payload.pieces;
-    if (isKeychain) {
-      keychainScale = KeychainScaleTiersService.resolveApplicable(scaleTiers, item.quantity);
-      if (!keychainScale) {
-        throw new BadRequestException(
-          `Sin escala de llavero para la cantidad ${item.quantity}. Revisá la grilla en /parametros.`,
-        );
-      }
-      pricingBase = KeychainScaleTiersService.resolveScope(scaleTiers, item.quantity);
-      const dividePieces = (pcs: typeof item.payload.pieces) =>
-        pcs.map((p) => ({
-          ...p,
-          grams: p.grams / batchSize,
-          printMinutes: p.printMinutes / batchSize,
-        }));
-      if (pricingBase === PieceScope.INDIVIDUAL) {
-        // Base individual: usamos `individualPieces` si el vendedor las cargó;
-        // si no, caemos a la tanda ÷ batchSize (fallback).
-        costingPieces =
-          item.payload.individualPieces && item.payload.individualPieces.length > 0
-            ? item.payload.individualPieces
-            : dividePieces(item.payload.pieces);
-      } else {
-        costingPieces = dividePieces(item.payload.pieces);
-      }
-    }
+    const designHourCost = await cache.getDesignHourCost();
+    const costingPieces = item.payload.pieces;
 
     const cost = await this.costing.forAdhoc({
       description: item.description,
@@ -877,23 +852,8 @@ export class QuotesService {
     // Para ADHOC el cliente no tiene categoría que matchear, así que solo
     // aplican los flags globales (skipMarketing/skipChannelCommission/etc.).
     // No hay tier piso ni custom markup por producto.
-    const profile: CustomerPricingProfile | null = customerCtx
-      ? {
-          skipChannelCommission: customerCtx.customer.skipChannelCommission,
-          skipMarketing: customerCtx.customer.skipMarketing,
-          skipRegime: customerCtx.customer.skipRegime,
-          skipReinvestment: customerCtx.customer.skipReinvestment,
-        }
-      : null;
-    const adjustedCost = customerCtx
-      ? this.pricing.applyCustomerCostAdjustments(cost, {
-          skipMarketing: customerCtx.customer.skipMarketing,
-          skipReinvestment: customerCtx.customer.skipReinvestment,
-        })
-      : {
-          fabricationPrice: cost.fabricationPrice,
-          otherMaterialsWithReplenishment: cost.materials.totalWithReplenishment,
-        };
+    const profile = adhocProfile(customerCtx);
+    const adjustedCost = this.adjustAdhocCost(cost, customerCtx);
     const { unitPrice, unitProfit, designSurcharge, line, roundingStep } =
       await this.computeUnitPrice(
         {
@@ -906,7 +866,7 @@ export class QuotesService {
         item.quantity,
         profile,
         designRaw,
-        keychainScale ? keychainScale.markupPct : null,
+        null,
         cache,
       );
     // El cargo de diseño es plano por línea (no escala con la cantidad)
@@ -914,71 +874,18 @@ export class QuotesService {
     // y se incluya en el subtotal / descuento de la cotización.
     const lineTotal = unitPrice * item.quantity + designSurcharge;
 
-    // Snapshot de nombres de filamento e insumo para que el PDF y el
-    // detalle puedan listar los componentes del item sin tener que
-    // resolver los ids en runtime. Si un material se borra después,
-    // el snapshot histórico sigue mostrando el nombre que el cliente vio.
-    const allIds = new Set<string>();
-    for (const p of item.payload.pieces) if (p.filamentId) allIds.add(p.filamentId);
-    for (const p of item.payload.individualPieces ?? []) if (p.filamentId) allIds.add(p.filamentId);
-    for (const m of item.payload.materials) if (m.materialId) allIds.add(m.materialId);
-    const nameLookup = new Map<string, string>();
-    if (allIds.size > 0) {
-      const materials = await this.prisma.material.findMany({
-        where: { id: { in: [...allIds] } },
-        select: { id: true, name: true },
-      });
-      for (const m of materials) nameLookup.set(m.id, m.name);
-    }
-
-    // Persistimos designMinutes + designSurcharge en el payload JSON: así el
-    // PDF muestra el desglose exacto que se firmó aunque el global param cambie
-    // después. Para keychain también snapshoteamos el markup aplicado, el label
-    // de la escala ("5-24", "100+"), el batchSize y la base usada. El payload
-    // se guarda SIN DIVIDIR — la división por tanda existe solo en el costeo.
+    // Persistimos designMinutes + designSurcharge en el payload JSON: así el PDF
+    // muestra el desglose exacto que se firmó aunque el global param cambie después.
     const persistedPayload: AdhocItemPayload = {
-      ...item.payload,
-      pieces: item.payload.pieces.map((p) => ({
-        ...p,
-        filamentName: nameLookup.get(p.filamentId),
-      })),
-      ...(item.payload.individualPieces
-        ? {
-            individualPieces: item.payload.individualPieces.map((p) => ({
-              ...p,
-              filamentName: nameLookup.get(p.filamentId),
-            })),
-          }
-        : {}),
-      materials: item.payload.materials.map((m) => ({
-        ...m,
-        materialName: nameLookup.get(m.materialId),
-      })),
+      ...(await this.withNames(item.payload)),
       designMinutes,
       designSurcharge,
-      ...(keychainScale
-        ? {
-            templateKind: 'KEYCHAIN' as const,
-            appliedMarkupPct: keychainScale.markupPct,
-            tierLabel: KeychainScaleTiersService.tierLabel(keychainScale),
-            batchSize,
-            ...(pricingBase ? { pricingBase } : {}),
-          }
-        : {}),
     };
 
     const breakdown: QuoteItemPricingBreakdown = {
       cost,
       price: line,
       context: {
-        ...(keychainScale
-          ? {
-              pricingBase: pricingBase ?? undefined,
-              scaleLabel: KeychainScaleTiersService.tierLabel(keychainScale),
-              scaleMarkupPct: keychainScale.markupPct,
-              ...(pricingBase === 'BATCH' ? { batchSize } : {}),
-            }
-          : {}),
         ...(designRaw > 0 ? { designRaw, designSurcharge } : {}),
         customerAdjusted: adjustedCost.fabricationPrice !== cost.fabricationPrice,
         fabricationPriceUsed: adjustedCost.fabricationPrice,
@@ -1010,6 +917,234 @@ export class QuotesService {
       where: { key: 'keychain_batch_size' },
     });
     return param ? Math.max(1, Math.floor(Number(param.value))) : 5;
+  }
+
+  /**
+   * Llavero personalizado (F24·1, D24). Las tandas completas se cobran al precio de
+   * tanda: la placa entera, más insumos, armado y gestión por `keychain_batch_size`,
+   * con el markup de la escala de la cantidad total y redondeado por tanda. El resto
+   * se cobra al precio individual: las piezas de un llavero, con el markup de la
+   * escala 1-4. El diseño es un cargo único. Se guarda un solo ítem; tandas, sueltos
+   * y sus precios van al desglose.
+   */
+  private async buildKeychainRow(
+    item: AdhocItemInput,
+    channelId: string | null,
+    customerCtx: ResolvedCustomerContext | null,
+    cache: QuoteBuildCache,
+  ): Promise<BuiltItemRow> {
+    if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+      throw new BadRequestException('La cantidad de llaveros debe ser un entero ≥ 1');
+    }
+    const [designHourCost, batchSize, scaleTiers] = await Promise.all([
+      cache.getDesignHourCost(),
+      cache.getBatchSize(),
+      cache.getScaleTiers(),
+    ]);
+    const scale = KeychainScaleTiersService.resolveApplicable(scaleTiers, item.quantity);
+    const individualTier = KeychainScaleTiersService.resolveApplicable(scaleTiers, 1);
+    if (!scale || !individualTier) {
+      throw new BadRequestException(
+        `Sin escala de llavero para la cantidad ${item.quantity}. Revisá la grilla en /parametros.`,
+      );
+    }
+    const lot = splitKeychainLot(item.quantity, batchSize);
+    const costs = await this.keychainCosts(item.payload, batchSize);
+    if (lot.batches > 0 && !costs.batch) {
+      throw new BadRequestException(
+        `Cargá las piezas de la tanda: con ${batchSize} o más llaveros, las tandas se cobran por su placa.`,
+      );
+    }
+
+    const designMinutes = item.payload.designMinutes ?? 0;
+    const designRaw = (designMinutes / 60) * designHourCost;
+    const individual = await this.keychainPrice(
+      costs.individual,
+      individualTier.markupPct,
+      designRaw,
+      channelId,
+      customerCtx,
+      cache,
+    );
+    const batch =
+      lot.batches > 0
+        ? await this.keychainPrice(costs.batch!, scale.markupPct, 0, channelId, customerCtx, cache)
+        : null;
+    const designSurcharge = individual.designSurcharge;
+    const goods = keychainLotTotal(lot, batch?.unitPrice ?? 0, individual.unitPrice);
+    const lineTotal = goods + designSurcharge;
+    // Promedio por llavero: las tandas pesan por sus unidades y los sueltos por los suyos.
+    const perUnit = (batchValue: number, individualValue: number) =>
+      cents((lot.batches * batchValue + lot.loose * individualValue) / item.quantity);
+    const baseCost = (b: {
+      adjusted: { fabricationPrice: number; otherMaterialsWithReplenishment: number };
+    }) => b.adjusted.fabricationPrice + b.adjusted.otherMaterialsWithReplenishment;
+
+    const scaleLabel = KeychainScaleTiersService.tierLabel(scale);
+    const persistedPayload: AdhocItemPayload = {
+      ...(await this.withNames(item.payload)),
+      designMinutes,
+      designSurcharge,
+      templateKind: 'KEYCHAIN',
+      batchSize,
+      batches: lot.batches,
+      loose: lot.loose,
+      appliedMarkupPct: scale.markupPct,
+      tierLabel: scaleLabel,
+    };
+    const main = batch ?? individual;
+    const breakdown: QuoteItemPricingBreakdown = {
+      cost: main.cost,
+      price: main.line,
+      context: {
+        scaleLabel,
+        scaleMarkupPct: scale.markupPct,
+        batchSize,
+        ...(designRaw > 0 ? { designRaw, designSurcharge } : {}),
+        customerAdjusted: main.adjusted.fabricationPrice !== main.cost.fabricationPrice,
+        fabricationPriceUsed: main.adjusted.fabricationPrice,
+        roundingStep: main.roundingStep,
+      },
+      keychain: {
+        batchSize,
+        batches: lot.batches,
+        loose: lot.loose,
+        scaleLabel,
+        scaleMarkupPct: scale.markupPct,
+        individualMarkupPct: individualTier.markupPct,
+        batchPrice: batch?.unitPrice ?? null,
+        individualPrice: individual.unitPrice,
+        batch: batch ? { cost: batch.cost, price: batch.line } : null,
+        individual: { cost: individual.cost, price: individual.line },
+      },
+    };
+
+    return {
+      row: {
+        productId: null,
+        description: item.description,
+        quantity: item.quantity,
+        unitCost: perUnit(batch ? baseCost(batch) : 0, baseCost(individual)),
+        unitPrice: cents(goods / item.quantity),
+        unitProfit: perUnit(batch ? batch.unitProfit : 0, individual.unitProfit),
+        lineTotal,
+        adhocPayload: persistedPayload as unknown as Prisma.InputJsonValue,
+        pricingBreakdown: breakdown as unknown as Prisma.InputJsonValue,
+      },
+      cost: main.cost,
+      line: main.line,
+      keychain: {
+        batchSize,
+        batches: lot.batches,
+        loose: lot.loose,
+        scaleLabel,
+        batchPrice: batch?.unitPrice ?? null,
+        individualPrice: individual.unitPrice,
+      },
+    };
+  }
+
+  /**
+   * Las dos bases de un llavero personalizado (F24·1): un llavero con sus piezas
+   * individuales, y una tanda con la placa entera más insumos, armado y gestión por
+   * cada llavero de la tanda. Sin piezas individuales no hay precio de los sueltos.
+   */
+  private async keychainCosts(payload: AdhocItemPayload, batchSize: number) {
+    const individualPieces = payload.individualPieces ?? [];
+    if (individualPieces.length === 0) {
+      throw new BadRequestException(
+        'Cargá las piezas de un llavero individual: definen el precio de los sueltos.',
+      );
+    }
+    const [individual, batch] = await Promise.all([
+      this.costing.forAdhoc({
+        pieces: individualPieces,
+        materials: payload.materials,
+        assemblyMinutes: payload.assemblyMinutes,
+        managementMinutes: payload.managementMinutes,
+      }),
+      payload.pieces.length > 0
+        ? this.costing.forAdhoc({
+            pieces: payload.pieces,
+            materials: payload.materials.map((m) => ({ ...m, quantity: m.quantity * batchSize })),
+            assemblyMinutes: payload.assemblyMinutes * batchSize,
+            managementMinutes: payload.managementMinutes * batchSize,
+          })
+        : Promise.resolve(null),
+    ]);
+    return { individual, batch };
+  }
+
+  /** Precio de una base de llavero con el markup de una escala y los ajustes del cliente. */
+  private async keychainPrice(
+    cost: CostingResult,
+    markupPct: number,
+    designRaw: number,
+    channelId: string | null,
+    customerCtx: ResolvedCustomerContext | null,
+    cache: QuoteBuildCache,
+  ) {
+    const adjusted = this.adjustAdhocCost(cost, customerCtx);
+    const priced = await this.computeUnitPrice(
+      {
+        ...adjusted,
+        totalCost: adjusted.fabricationPrice + adjusted.otherMaterialsWithReplenishment,
+      },
+      channelId,
+      null,
+      1,
+      adhocProfile(customerCtx),
+      designRaw,
+      markupPct,
+      cache,
+    );
+    return { cost, adjusted, ...priced };
+  }
+
+  /** Costo recombinado si el cliente pide saltear marketing o reinversión. */
+  private adjustAdhocCost(cost: CostingResult, customerCtx: ResolvedCustomerContext | null) {
+    return customerCtx
+      ? this.pricing.applyCustomerCostAdjustments(cost, {
+          skipMarketing: customerCtx.customer.skipMarketing,
+          skipReinvestment: customerCtx.customer.skipReinvestment,
+        })
+      : {
+          fabricationPrice: cost.fabricationPrice,
+          otherMaterialsWithReplenishment: cost.materials.totalWithReplenishment,
+        };
+  }
+
+  /**
+   * Snapshot de nombres de filamento e insumo: el PDF y el detalle listan los
+   * componentes con el nombre que vio el cliente aunque después se borre el material.
+   * El payload se guarda sin dividir: la división por tanda existe solo en el costeo.
+   */
+  private async withNames(payload: AdhocItemPayload): Promise<AdhocItemPayload> {
+    const allIds = new Set<string>();
+    for (const p of payload.pieces) if (p.filamentId) allIds.add(p.filamentId);
+    for (const p of payload.individualPieces ?? []) if (p.filamentId) allIds.add(p.filamentId);
+    for (const m of payload.materials) if (m.materialId) allIds.add(m.materialId);
+    const names = new Map<string, string>();
+    if (allIds.size > 0) {
+      const materials = await this.prisma.material.findMany({
+        where: { id: { in: [...allIds] } },
+        select: { id: true, name: true },
+      });
+      for (const m of materials) names.set(m.id, m.name);
+    }
+    return {
+      ...payload,
+      pieces: payload.pieces.map((p) => ({ ...p, filamentName: names.get(p.filamentId) })),
+      ...(payload.individualPieces
+        ? {
+            individualPieces: payload.individualPieces.map((p) => ({
+              ...p,
+              filamentName: names.get(p.filamentId),
+            })),
+          }
+        : {}),
+      materials: payload.materials.map((m) => ({ ...m, materialName: names.get(m.materialId) })),
+    };
   }
 
   private async computeUnitPrice(
