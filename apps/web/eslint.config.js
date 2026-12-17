@@ -29,7 +29,7 @@ module.exports = [
       // mount, los setState de reset antes de un fetch y la sincronización con
       // props del server. Adoptarlas es una migración propia, con su propio
       // testing — no parte de esta corrección. Quedan documentadas como
-      // pendiente en el plan (docs/plans/correcciones-auditoria-2026-08.md).
+      // pendiente en el plan (tienda-plastik-docs/planes/correcciones-auditoria-2026-08.md).
       'react-hooks/set-state-in-effect': 'off',
       'react-hooks/immutability': 'off',
     },
