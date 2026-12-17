@@ -1,7 +1,7 @@
 import { EVENT_WINDOW_SECONDS, signEvent, verifyEvent } from './event-signature';
 
 /**
- * Vectores de docs/contrato-storefront-v1.md (calculados con Node y verificados
+ * Vectores de tienda-plastik-docs/tecnico/contrato-storefront-v1.md (calculados con Node y verificados
  * con openssl). El sitio prueba los mismos en storefront/tests/unit/event-signature.test.ts.
  */
 const VECTORS = [

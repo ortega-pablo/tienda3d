@@ -12,7 +12,7 @@ import { bootTestApp, seedFixtures, truncateAll, type Fixtures } from './harness
  * lee la tienda (storefront_reader), se ve storefront_v1 y nada más.
  *
  * Las columnas de cada vista están escritas acá a propósito: cambiarlas es
- * cambiar el contrato con el sitio (docs/contrato-storefront-v1.md). Un cambio
+ * cambiar el contrato con el sitio (tienda-plastik-docs/tecnico/contrato-storefront-v1.md). Un cambio
  * aditivo se suma acá y al documento; uno que rompe va en storefront_v2.
  */
 const CONTRACT: Record<string, Array<[string, string]>> = {

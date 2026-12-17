@@ -8,7 +8,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
  *
  * El cuerpo son los bytes exactos que viajan (UTF-8). La misma función vive en
  * el sitio (storefront/src/domain/event-signature.ts) y las dos pasan los
- * vectores de docs/contrato-storefront-v1.md.
+ * vectores de tienda-plastik-docs/tecnico/contrato-storefront-v1.md.
  */
 
 /** Diferencia máxima entre el timestamp del aviso y el reloj del que lo recibe. */
