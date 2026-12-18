@@ -88,6 +88,17 @@ const ECOMMERCE_PERMISSIONS = [
 ] as const;
 
 /**
+ * Permisos del panel que son solo del admin. Viven fuera de PERMISSIONS por lo
+ * mismo que los de la tienda: el filtro `endsWith(':read')` se los daría al
+ * viewer. Llegan a las bases existentes por migración, con su descripción.
+ *
+ * - F25·2 (D26, `20261218020000_costos_y_margenes`): ver costos y márgenes, el
+ *   desglose de cada cotización y el markup y la ganancia del catálogo de un
+ *   cliente.
+ */
+const ADMIN_ONLY_PERMISSIONS = ['pricing:margins:read'] as const;
+
+/**
  * Permisos que los roles de sistema dejaron de tener: el seed no se los da. Las
  * bases existentes los perdieron una sola vez, por migración; el seed nunca
  * saca permisos, así que si un admin se los vuelve a dar desde Roles, quedan.
@@ -119,7 +130,12 @@ const OPERATOR_PERMS = PERMISSIONS.filter(
 );
 
 async function seedPermissions() {
-  for (const key of [...PERMISSIONS, ...PORTAL_PERMISSIONS, ...ECOMMERCE_PERMISSIONS]) {
+  for (const key of [
+    ...PERMISSIONS,
+    ...PORTAL_PERMISSIONS,
+    ...ECOMMERCE_PERMISSIONS,
+    ...ADMIN_ONLY_PERMISSIONS,
+  ]) {
     await prisma.permission.upsert({
       where: { key },
       update: {},
@@ -165,6 +181,7 @@ async function seedRoles() {
   const admin = await ensureRole('admin', 'Acceso total al sistema', [
     ...PERMISSIONS,
     ...ECOMMERCE_PERMISSIONS,
+    ...ADMIN_ONLY_PERMISSIONS,
   ]);
   const operator = await ensureRole(
     'operator',
