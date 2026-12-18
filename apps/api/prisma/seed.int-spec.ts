@@ -77,6 +77,50 @@ describe('[int] Idempotencia del seed', () => {
     expect(perms.viewer).not.toContain('customer:write');
   });
 
+  it('Administración queda para el admin (F25·1)', async () => {
+    const perms = await permissionsByRole();
+    for (const key of ['user:read', 'audit:read', 'parameter:read']) {
+      expect(perms.admin).toContain(key);
+      expect(perms.viewer).not.toContain(key);
+    }
+    expect(perms.operator).not.toContain('user:read');
+    expect(perms.operator).not.toContain('audit:read');
+    // El cotizador de llaveros y los canales leen la configuración con él.
+    expect(perms.operator).toContain('parameter:read');
+  });
+
+  it('les saca a los roles de sistema lo que perdieron, aunque la base lo tenga (F25·1)', async () => {
+    const grant = async (roleName: string, keys: string[]) => {
+      const role = await prisma.role.findUniqueOrThrow({ where: { name: roleName } });
+      const perms = await prisma.permission.findMany({ where: { key: { in: keys } } });
+      await prisma.rolePermission.createMany({
+        data: perms.map((p) => ({ roleId: role.id, permissionId: p.id })),
+        skipDuplicates: true,
+      });
+    };
+    // Una base de antes de F25·1, y un rol propio que el admin armó con lo mismo.
+    await grant('operator', ['user:read', 'audit:read']);
+    await grant('viewer', ['user:read', 'audit:read', 'parameter:read']);
+    // upsert: esta suite no vacía la base antes de empezar.
+    await prisma.role.upsert({
+      where: { name: 'encargado' },
+      update: {},
+      create: { name: 'encargado', isSystem: false },
+    });
+    await grant('encargado', ['user:read', 'audit:read']);
+
+    runSeed();
+
+    const perms = await permissionsByRole();
+    expect(perms.operator).not.toContain('user:read');
+    expect(perms.operator).not.toContain('audit:read');
+    expect(perms.operator).toContain('parameter:read');
+    for (const key of ['user:read', 'audit:read', 'parameter:read']) {
+      expect(perms.viewer).not.toContain(key);
+    }
+    expect(perms.encargado).toEqual(expect.arrayContaining(['audit:read', 'user:read']));
+  });
+
   it('conserva los permisos que un admin agregó desde la UI', async () => {
     const viewer = await prisma.role.findUniqueOrThrow({ where: { name: 'viewer' } });
     const extra = await prisma.permission.findUniqueOrThrow({ where: { key: 'quote:export' } });

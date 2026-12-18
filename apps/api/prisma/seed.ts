@@ -87,7 +87,25 @@ const ECOMMERCE_PERMISSIONS = [
   'ecommerce:payments',
 ] as const;
 
-const VIEWER_PERMS = PERMISSIONS.filter((p) => p.endsWith(':read'));
+/**
+ * Permisos que los roles de sistema dejaron de tener. El seed solo agrega, así
+ * que una revocación va en esta lista: no se le dan al rol y, si la base los
+ * tiene, se le sacan. Las bases existentes los pierden también por migración.
+ *
+ * - F25·1 (D25, `20261218010000_administracion_solo_admin`): usuarios, roles,
+ *   auditoría e integraciones quedan para el admin. El de solo lectura tampoco
+ *   ve Parámetros; el operador conserva `parameter:read` porque el cotizador de
+ *   llaveros y los canales leen la configuración con él.
+ */
+const REVOKED_PERMS = {
+  operator: ['user:read', 'audit:read'],
+  viewer: ['user:read', 'audit:read', 'parameter:read'],
+} as const satisfies Record<'operator' | 'viewer', readonly (typeof PERMISSIONS)[number][]>;
+
+const isRevoked = (role: keyof typeof REVOKED_PERMS, key: string) =>
+  (REVOKED_PERMS[role] as readonly string[]).includes(key);
+
+const VIEWER_PERMS = PERMISSIONS.filter((p) => p.endsWith(':read') && !isRevoked('viewer', p));
 const OPERATOR_PERMS = PERMISSIONS.filter(
   (p) =>
     ![
@@ -97,7 +115,7 @@ const OPERATOR_PERMS = PERMISSIONS.filter(
       'pricing:no-invoice:read',
       // El operador gestiona clientes pero no sus cuentas de portal.
       'customer:portal:manage',
-    ].includes(p),
+    ].includes(p) && !isRevoked('operator', p),
 );
 
 async function seedPermissions() {
@@ -118,13 +136,15 @@ async function seedRoles() {
     name: string,
     description: string,
     permissionKeys: readonly string[],
+    revokedKeys: readonly string[] = [],
   ) => {
     const role = await prisma.role.upsert({
       where: { name },
       update: { description, isSystem: true },
       create: { name, description, isSystem: true },
     });
-    // Reconciliación NO destructiva: sólo agrega lo que falta.
+    // Reconciliación NO destructiva: agrega lo que falta y saca solo lo que
+    // nombra la lista de revocación del rol.
     //
     // El borrado ciego (`deleteMany` + `createMany`) que había acá borraba dos
     // cosas que el seed no conoce: los permisos que agregaron migraciones
@@ -132,8 +152,9 @@ async function seedRoles() {
     // Admin > Roles. Correr el seed sobre una base existente dejaba a admin,
     // operator y viewer sin acceso al módulo de clientes.
     //
-    // Si alguna vez hace falta REVOCAR un permiso desde el seed, hacerlo
-    // explícito con una lista de revocación por rol, nunca con un borrado ciego.
+    // Lo que hay que REVOCAR va explícito, por rol (REVOKED_PERMS), nunca con
+    // un borrado ciego. Ojo: también le saca al rol de sistema un permiso de
+    // esa lista que un admin le haya vuelto a dar; para eso está un rol propio.
     await prisma.rolePermission.createMany({
       data: permissionKeys
         .map((k) => byKey.get(k))
@@ -141,6 +162,11 @@ async function seedRoles() {
         .map((permissionId) => ({ roleId: role.id, permissionId })),
       skipDuplicates: true,
     });
+    if (revokedKeys.length > 0) {
+      await prisma.rolePermission.deleteMany({
+        where: { roleId: role.id, permission: { key: { in: [...revokedKeys] } } },
+      });
+    }
     return role;
   };
 
@@ -152,8 +178,9 @@ async function seedRoles() {
     'operator',
     'Operación diaria sin tocar usuarios ni parámetros sensibles',
     OPERATOR_PERMS,
+    REVOKED_PERMS.operator,
   );
-  const viewer = await ensureRole('viewer', 'Solo lectura', VIEWER_PERMS);
+  const viewer = await ensureRole('viewer', 'Solo lectura', VIEWER_PERMS, REVOKED_PERMS.viewer);
 
   return { admin, operator, viewer };
 }
