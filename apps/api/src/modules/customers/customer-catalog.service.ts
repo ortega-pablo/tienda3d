@@ -40,6 +40,40 @@ export interface CustomerCatalog {
   products: CatalogProduct[];
 }
 
+export type CatalogTierWithoutMargins = Omit<CatalogTier, 'markupPct' | 'profit'>;
+export interface CatalogProductWithoutMargins extends Omit<CatalogProduct, 'tiers' | 'baseProfit'> {
+  tiers: CatalogTierWithoutMargins[];
+}
+export interface CustomerCatalogWithoutMargins extends Omit<CustomerCatalog, 'products'> {
+  products: CatalogProductWithoutMargins[];
+}
+
+/**
+ * El catálogo sin markup ni ganancia, para quien no tiene "Ver costos y
+ * márgenes" (F25·2, D26). Copia campo por campo lo que puede ver: un dato
+ * interno que se sume al catálogo no sale por acá sin que alguien lo agregue.
+ */
+export function withoutMargins(catalog: CustomerCatalog): CustomerCatalogWithoutMargins {
+  return {
+    customerId: catalog.customerId,
+    customerName: catalog.customerName,
+    customerType: catalog.customerType,
+    channelName: catalog.channelName,
+    generatedAt: catalog.generatedAt,
+    products: catalog.products.map((p) => ({
+      productId: p.productId,
+      name: p.name,
+      sku: p.sku,
+      description: p.description,
+      imageUrl: p.imageUrl,
+      categoryName: p.categoryName,
+      channelName: p.channelName,
+      tiers: p.tiers.map((t) => ({ minQty: t.minQty, maxQty: t.maxQty, finalPrice: t.finalPrice })),
+      basePrice: p.basePrice,
+    })),
+  };
+}
+
 @Injectable()
 export class CustomerCatalogService {
   constructor(

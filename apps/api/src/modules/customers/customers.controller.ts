@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   Param,
@@ -15,11 +16,13 @@ import {
 import { CustomerType } from '@prisma/client';
 import type { Response } from 'express';
 import { z } from 'zod';
-import { Permissions } from '@/common/decorators/permissions.decorator';
+import { CurrentUser } from '@/common/decorators/current-user.decorator';
+import { MARGINS_PERMISSION, Permissions } from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
+import type { AccessPayload } from '../auth/auth.service';
 import { CustomerCatalogPdfService } from './customer-catalog-pdf.service';
-import { CustomerCatalogService } from './customer-catalog.service';
+import { CustomerCatalogService, withoutMargins } from './customer-catalog.service';
 import { CustomerCronService } from './customer-cron.service';
 import { CustomerPricingService } from './customer-pricing.service';
 import { CustomersService, CustomersWriteService } from './customers.service';
@@ -110,8 +113,10 @@ export class CustomersController {
 
   @Permissions('customer:read')
   @Get(':id/catalog')
-  catalogJson(@Param('id') id: string) {
-    return this.catalog.forCustomer(id);
+  async catalogJson(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
+    const catalog = await this.catalog.forCustomer(id);
+    // El markup y la ganancia salen solo con "Ver costos y márgenes" (F25·2).
+    return user.permissions.includes(MARGINS_PERMISSION) ? catalog : withoutMargins(catalog);
   }
 
   @Permissions('customer:read')
@@ -119,11 +124,16 @@ export class CustomersController {
   async catalogPdfDownload(
     @Param('id') id: string,
     @Res() res: Response,
+    @CurrentUser() user: AccessPayload,
     @Query('showMargins') showMarginsRaw?: string,
   ): Promise<void> {
-    // ?showMargins=true → vista interna con columnas Markup% y Ganancia.
-    // Default false → versión cliente (limpia, solo cantidad + precio).
+    // ?showMargins=true → vista interna con columnas Markup% y Ganancia, que
+    // pide "Ver costos y márgenes" (F25·2). Default false → versión cliente
+    // (limpia, solo cantidad + precio).
     const showMargins = showMarginsRaw === 'true' || showMarginsRaw === '1';
+    if (showMargins && !user.permissions.includes(MARGINS_PERMISSION)) {
+      throw new ForbiddenException(`Permiso requerido: ${MARGINS_PERMISSION}`);
+    }
     const data = await this.catalog.forCustomer(id);
     const buffer = await this.catalogPdf.render(data, { showMargins });
     const safeName = data.customerName.replace(/[^a-z0-9]+/gi, '-').toLowerCase();

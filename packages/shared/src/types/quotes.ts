@@ -36,12 +36,7 @@ export interface QuoteItemPricingContext {
   roundingStep?: number;
 }
 
-/**
- * Desglose de cálculo snapshoteado por ítem al crear la cotización. Fiel al
- * precio congelado (no se recalcula). Solo se expone a admins (permiso
- * `parameter:read`).
- */
-/** Cómo se armó un renglón de llaveros personalizados (F24·1): lo ve solo el admin. */
+/** Cómo se armó un renglón de llaveros personalizados (F24·1): va en el desglose. */
 export interface QuoteItemKeychainBreakdown {
   batchSize: number;
   batches: number;
@@ -59,6 +54,11 @@ export interface QuoteItemKeychainBreakdown {
   individual: { cost: CostingResult; price: PriceLine | null };
 }
 
+/**
+ * Desglose de cálculo snapshoteado por ítem al crear la cotización. Fiel al
+ * precio congelado (no se recalcula). Solo se expone a quien tiene "Ver costos
+ * y márgenes" (`pricing:margins:read`, F25·2).
+ */
 export interface QuoteItemPricingBreakdown {
   cost: CostingResult;
   /** null si la cotización no tiene canal (precio = costo). */
@@ -79,7 +79,7 @@ export interface QuoteItemDto {
   unitProfit: number;
   lineTotal: number;
   adhocPayload: AdhocItemPayload | null;
-  /** Desglose de cálculo (admin). Ausente/null si el usuario no tiene permiso
+  /** Desglose de cálculo. null si el usuario no tiene "Ver costos y márgenes"
    *  o si el ítem es previo a esta feature. */
   pricingBreakdown?: QuoteItemPricingBreakdown | null;
   /** Los colores que eligió el cliente en un pedido de la tienda (F21·3). */

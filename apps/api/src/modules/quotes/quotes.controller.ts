@@ -25,7 +25,7 @@ import {
   type QuoteTypeValue,
 } from '@tienda3d/shared';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
-import { Permissions } from '@/common/decorators/permissions.decorator';
+import { MARGINS_PERMISSION, Permissions } from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
@@ -78,8 +78,8 @@ export class QuotesController {
   @Permissions('quote:read')
   @Get(':id')
   get(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
-    // El desglose de cálculo solo se expone a admins (permiso parameter:read).
-    return this.quotes.get(id, user.permissions.includes('parameter:read'));
+    // El desglose del cálculo sale solo con "Ver costos y márgenes" (F25·2).
+    return this.quotes.get(id, user.permissions.includes(MARGINS_PERMISSION));
   }
 
   @Permissions('quote:create')

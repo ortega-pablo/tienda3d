@@ -9,12 +9,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Checkbox } from '@/components/ui/checkbox';
 import { TYPE_LABEL } from '../../types';
 
+/** Sin "Ver costos y márgenes", la API no manda `markupPct`, `profit` ni `baseProfit`. */
 interface CatalogTier {
   minQty: number;
   maxQty: number | null;
-  markupPct: number;
+  markupPct?: number;
   finalPrice: number;
-  profit: number;
+  profit?: number;
 }
 
 interface CatalogProduct {
@@ -27,7 +28,7 @@ interface CatalogProduct {
   channelName: string | null;
   tiers: CatalogTier[];
   basePrice: number | null;
-  baseProfit: number | null;
+  baseProfit?: number | null;
 }
 
 export interface Catalog {
@@ -40,13 +41,20 @@ export interface Catalog {
 }
 
 /**
- * Vista del catálogo del cliente, con switch admin para mostrar/ocultar
- * markup % y ganancia. El switch es solo del lado staff — el cliente
- * nunca debe ver márgenes. El estado controla la visibilidad en pantalla
- * y propaga al link del PDF como `?showMargins=true|false`.
+ * Vista del catálogo del cliente. Con "Ver costos y márgenes" (F25·2) aparece
+ * la casilla para mostrar/ocultar markup % y ganancia; el cliente nunca debe
+ * ver márgenes. El estado controla la visibilidad en pantalla y propaga al
+ * link del PDF como `?showMargins=true|false`.
  */
-export function CatalogView({ catalog }: { catalog: Catalog }) {
-  const [showMargins, setShowMargins] = useState(false);
+export function CatalogView({
+  catalog,
+  canSeeMargins,
+}: {
+  catalog: Catalog;
+  canSeeMargins: boolean;
+}) {
+  const [marginsChecked, setMarginsChecked] = useState(false);
+  const showMargins = canSeeMargins && marginsChecked;
 
   const byCategory = new Map<string, CatalogProduct[]>();
   for (const p of catalog.products) {
@@ -82,21 +90,23 @@ export function CatalogView({ catalog }: { catalog: Catalog }) {
         </div>
       </header>
 
-      <Card>
-        <CardContent className="flex flex-wrap items-start justify-between gap-3 py-4">
-          <Checkbox
-            label="Mostrar markup y ganancia (vista admin)"
-            checked={showMargins}
-            onChange={(e) => setShowMargins(e.target.checked)}
-          />
-          {showMargins && (
-            <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
-              ⚠ Esta vista incluye margen interno. El PDF descargado con esta opción{' '}
-              <strong>no se debe entregar al cliente</strong>.
-            </p>
-          )}
-        </CardContent>
-      </Card>
+      {canSeeMargins && (
+        <Card>
+          <CardContent className="flex flex-wrap items-start justify-between gap-3 py-4">
+            <Checkbox
+              label="Mostrar markup y ganancia"
+              checked={showMargins}
+              onChange={(e) => setMarginsChecked(e.target.checked)}
+            />
+            {showMargins && (
+              <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+                ⚠ Esta vista incluye margen interno. El PDF descargado con esta opción{' '}
+                <strong>no se debe entregar al cliente</strong>.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {catalog.products.length === 0 && (
         <Card>
@@ -171,12 +181,14 @@ function ProductRow({ product, showMargins }: { product: CatalogProduct; showMar
                   {t.maxQty == null ? `${t.minQty}+` : `${t.minQty}–${t.maxQty}`}
                 </td>
                 {showMargins && (
-                  <td className="py-1 pr-4 font-mono">{formatNumber(t.markupPct)}%</td>
+                  <td className="py-1 pr-4 font-mono">
+                    {t.markupPct != null ? `${formatNumber(t.markupPct)}%` : '—'}
+                  </td>
                 )}
                 <td className="py-1 pr-4 font-mono font-semibold">{formatMoney(t.finalPrice)}</td>
                 {showMargins && (
                   <td className="py-1 pr-4 font-mono text-emerald-700 dark:text-emerald-300">
-                    {formatMoney(t.profit)}
+                    {t.profit != null ? formatMoney(t.profit) : '—'}
                   </td>
                 )}
               </tr>
