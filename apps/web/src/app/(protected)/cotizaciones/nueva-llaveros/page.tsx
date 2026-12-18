@@ -37,6 +37,7 @@ export default async function NewKeychainQuotePage({
 }) {
   const user = await requirePermission('quote:create');
   const canReadCustomers = user.permissions.includes('customer:read');
+  const canNoInvoice = user.permissions.includes('pricing:no-invoice:read');
   const { from } = await searchParams;
 
   const [channels, materials, customers, keychainTiers, params, keychainDefaults] =
@@ -52,8 +53,10 @@ export default async function NewKeychainQuotePage({
     ]);
 
   const ventaDirecta = channels.find((c) => c.slug === 'directa' && c.isActive);
-  const efectivo = channels.find((c) => c.slug === 'efectivo' && c.isActive);
-  if (!ventaDirecta || !efectivo) {
+  // Cotizar sin factura (Efectivo) pide "Ver precios sin factura" (F25·3): sin
+  // él, el form no muestra "Operación sin factura".
+  const efectivo = canNoInvoice ? channels.find((c) => c.slug === 'efectivo' && c.isActive) : null;
+  if (!ventaDirecta || efectivo === undefined) {
     notFound();
   }
 
@@ -104,7 +107,7 @@ export default async function NewKeychainQuotePage({
         nonFilaments={nonFilaments}
         customers={customers}
         ventaDirectaId={ventaDirecta.id}
-        efectivoId={efectivo.id}
+        efectivoId={efectivo?.id ?? null}
         keychainTiers={keychainTiers}
         batchSize={batchSize}
         keychainDefaults={keychainDefaults}

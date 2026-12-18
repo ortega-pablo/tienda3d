@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, QuoteStatus, QuoteType } from '@prisma/client';
+import { NO_INVOICE_PERMISSION } from '@/common/decorators/permissions.decorator';
 import { AuditService } from '@/modules/audit/audit.service';
 import { OutboxService } from '@/modules/outbox/outbox.service';
 import { WebQuoteRequestsService } from '@/modules/web-quote-requests/web-quote-requests.service';
@@ -22,6 +23,7 @@ import {
 } from '../keychain-scale-tiers/keychain-scale-tiers.service';
 import { keychainLotTotal, splitKeychainLot } from '../keychain-scale-tiers/keychain-lot';
 import { PricingEngine } from '../pricing/pricing.engine';
+import { NO_INVOICE_CHANNEL_KIND, visibleQuotes } from '../pricing/no-invoice';
 import { PricingService } from '../pricing/pricing.service';
 import { roundPriceUp } from '../pricing/round-price';
 import type { CustomerPricingProfile, PriceLine, PricingGlobals } from '../pricing/pricing.types';
@@ -138,8 +140,13 @@ export class QuotesService {
     private readonly outbox: OutboxService,
   ) {}
 
+  /**
+   * `noInvoice`: si quien pide tiene "Ver precios sin factura" (F25·3); sin él,
+   * las cotizaciones del canal sin factura no aparecen.
+   */
   async list(
-    filters: { type?: QuoteType; templateKind?: 'KEYCHAIN'; source?: 'store' } = {},
+    filters: { type?: QuoteType; templateKind?: 'KEYCHAIN'; source?: 'store' },
+    noInvoice: boolean,
   ): Promise<QuoteSummaryDto[]> {
     // Filtro por templateKind: como vive dentro del JSON `adhocPayload`,
     // usamos Prisma JSON path. Si pidieron keychain, forzamos type=ADHOC
@@ -160,7 +167,7 @@ export class QuotesService {
     }
 
     const quotes = await this.prisma.quote.findMany({
-      where,
+      where: { AND: [where, visibleQuotes(noInvoice)] },
       orderBy: { createdAt: 'desc' },
       include: {
         // Necesitamos `adhocPayload` para derivar `templateKind` en el DTO.
@@ -198,6 +205,38 @@ export class QuotesService {
     });
     if (!q) throw new NotFoundException('Cotización inexistente');
     return this.withColors(this.toDto(q, includeBreakdown), q.items);
+  }
+
+  /**
+   * Cotizar con el canal sin factura (Efectivo) pide "Ver precios sin factura"
+   * (F25·3, D27): sin él, 403 al crear, al previsualizar y en la tabla de
+   * llaveros. Un canal que no existe sigue su camino y da el 404 de siempre.
+   */
+  async assertCanQuoteWith(channelId: string | null | undefined, noInvoice: boolean) {
+    if (noInvoice || !channelId) return;
+    const channel = await this.prisma.channel.findUnique({
+      where: { id: channelId },
+      select: { kind: true },
+    });
+    if (channel?.kind === NO_INVOICE_CHANNEL_KIND) {
+      throw new ForbiddenException(`Permiso requerido: ${NO_INVOICE_PERMISSION}`);
+    }
+  }
+
+  /**
+   * Una cotización del canal sin factura no existe para quien no tiene el
+   * permiso (F25·3): 403 al abrirla, bajar su PDF, cambiarle el estado o
+   * borrarla. Si no existe, el 404 lo da el método que sigue.
+   */
+  async assertVisible(id: string, noInvoice: boolean) {
+    if (noInvoice) return;
+    const quote = await this.prisma.quote.findUnique({
+      where: { id },
+      select: { channel: { select: { kind: true } } },
+    });
+    if (quote?.channel?.kind === NO_INVOICE_CHANNEL_KIND) {
+      throw new ForbiddenException(`Permiso requerido: ${NO_INVOICE_PERMISSION}`);
+    }
   }
 
   /** Para el contador del menú: pedidos de la tienda que esperan respuesta (F21·3). */

@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import { CustomerType } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec } from '@/common/utils/decimal';
+import { NO_INVOICE_CHANNEL_KIND } from '../pricing/no-invoice';
 import { CustomerPricingService } from './customer-pricing.service';
 import { CustomersService } from './customers.service';
 
@@ -85,8 +86,12 @@ export class CustomerCatalogService {
   /**
    * Arma el catálogo completo del cliente con precios calculados para el
    * canal default. Pensado para enviar como PDF antes de tener portal.
+   *
+   * `noInvoice`: si se pueden usar los precios del canal sin factura cuando el
+   * producto no tiene Venta Directa. En el panel, solo con "Ver precios sin
+   * factura" (F25·3, D27); sin él, ese producto queda sin precio.
    */
-  async forCustomer(customerId: string): Promise<CustomerCatalog> {
+  async forCustomer(customerId: string, options: { noInvoice: boolean }): Promise<CustomerCatalog> {
     const customer = await this.customers.getWithRelations(customerId);
     if (!customer.isActive) {
       throw new ForbiddenException('El cliente está inactivo');
@@ -130,9 +135,12 @@ export class CustomerCatalogService {
     for (const p of eligible) {
       try {
         const prices = await this.customerPricing.forCustomerProduct(customerId, p.id);
+        const channels = options.noInvoice
+          ? prices.channels
+          : prices.channels.filter((c) => c.channelKind !== NO_INVOICE_CHANNEL_KIND);
         const candidate =
-          prices.channels.find((c) => ventaDirecta && c.channelId === ventaDirecta.id) ??
-          prices.channels.find((c) => !c.needsConfig && (c.base != null || c.tiers.length > 0)) ??
+          channels.find((c) => ventaDirecta && c.channelId === ventaDirecta.id) ??
+          channels.find((c) => !c.needsConfig && (c.base != null || c.tiers.length > 0)) ??
           null;
 
         if (!candidate) {

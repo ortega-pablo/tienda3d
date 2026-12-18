@@ -62,6 +62,12 @@ export interface B2bCatalog {
 const toCents = (pesos: number) => Math.round(pesos * 100);
 
 /**
+ * La tienda no es un usuario del panel: "Ver precios sin factura" (F25·3) no la
+ * alcanza y el catálogo del cliente sale como antes.
+ */
+const STORE_CATALOG = { noInvoice: true } as const;
+
+/**
  * El catálogo de un cliente B2B para la tienda (F21·1, D18): lo que puede
  * comprar, con sus precios de Venta Directa. Sale del mismo cálculo que la
  * ficha, **sin márgenes ni ganancias**: esos son datos internos del taller.
@@ -82,7 +88,7 @@ export class StorefrontB2bCatalogService {
   /** `externalId`: la cuenta del sitio vinculada a la ficha. */
   async forAccount(externalId: string, now = new Date()): Promise<B2bCatalog> {
     const customer = await this.enabled(externalId);
-    const data = await this.catalog.forCustomer(customer.id);
+    const data = await this.catalog.forCustomer(customer.id, STORE_CATALOG);
     const priced = data.products.filter((p) => p.tiers.length > 0 || p.basePrice !== null);
     const ids = priced.map((p) => p.productId);
     const [images, pieces, commitments] = await Promise.all([
@@ -103,7 +109,7 @@ export class StorefrontB2bCatalogService {
   /** El PDF de la ficha en su versión para el cliente, sin las columnas internas. */
   async pdfForAccount(externalId: string): Promise<{ buffer: Buffer; filename: string }> {
     const customer = await this.enabled(externalId);
-    const data = await this.catalog.forCustomer(customer.id);
+    const data = await this.catalog.forCustomer(customer.id, STORE_CATALOG);
     const buffer = await this.pdf.render(data, { showMargins: false });
     const safeName = data.customerName.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
     return { buffer, filename: `catalogo-${safeName}.pdf` };

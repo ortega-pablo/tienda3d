@@ -12,11 +12,12 @@ import {
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { AffectsPrices } from '@/common/price-inputs/affects-prices.decorator';
-import { Permissions } from '@/common/decorators/permissions.decorator';
+import { NO_INVOICE_PERMISSION, Permissions } from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
 import { CostingService } from '../costing/costing.service';
+import { withoutNoInvoicePrices } from '../pricing/no-invoice';
 import { PricingService } from '../pricing/pricing.service';
 import { ProductsService } from './products.service';
 
@@ -118,8 +119,12 @@ export class ProductsController {
 
   @Permissions('product:read')
   @Get(':id/prices')
-  prices(@Param('id') id: string) {
-    return this.pricing.forProduct(id);
+  async prices(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
+    const prices = await this.pricing.forProduct(id);
+    // Los del canal sin factura salen solo con "Ver precios sin factura" (F25·3).
+    return user.permissions.includes(NO_INVOICE_PERMISSION)
+      ? prices
+      : withoutNoInvoicePrices(prices);
   }
 
   @Permissions('product:write')

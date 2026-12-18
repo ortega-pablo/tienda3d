@@ -18,7 +18,9 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
   try {
     quote = await api<QuoteDto>(`/quotes/${id}`);
   } catch (err) {
-    if (err instanceof ApiError && err.status === 404) notFound();
+    // 403: una cotización sin factura, para quien no tiene "Ver precios sin
+    // factura" (F25·3). Para él no existe.
+    if (err instanceof ApiError && (err.status === 404 || err.status === 403)) notFound();
     throw err;
   }
 

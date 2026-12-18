@@ -27,6 +27,7 @@ export default async function NewProductQuotePage({
 }) {
   const user = await requirePermission('quote:create');
   const canReadCustomers = user.permissions.includes('customer:read');
+  const canNoInvoice = user.permissions.includes('pricing:no-invoice:read');
   const { from } = await searchParams;
 
   const [allProducts, channels, customers] = await Promise.all([
@@ -42,8 +43,10 @@ export default async function NewProductQuotePage({
   // pasamos al form; si alguno falta es un error de configuración del
   // seed → 404 informativo.
   const ventaDirecta = channels.find((c) => c.slug === 'directa' && c.isActive);
-  const efectivo = channels.find((c) => c.slug === 'efectivo' && c.isActive);
-  if (!ventaDirecta || !efectivo) {
+  // Cotizar sin factura (Efectivo) pide "Ver precios sin factura" (F25·3): sin
+  // él, el form no muestra "Operación sin factura".
+  const efectivo = canNoInvoice ? channels.find((c) => c.slug === 'efectivo' && c.isActive) : null;
+  if (!ventaDirecta || efectivo === undefined) {
     notFound();
   }
 
@@ -85,16 +88,20 @@ export default async function NewProductQuotePage({
         <h1 className="text-3xl font-bold">Cotización de catálogo</h1>
         <p className="text-muted-foreground">
           Seleccioná uno o varios productos y la cantidad. El precio aplica las escalas de la
-          categoría del producto — y los flags del cliente si elegís uno. Por default cotizás{' '}
-          <strong>con factura</strong> (Venta Directa); tildá &ldquo;Operación sin factura&rdquo; para
-          cambiar a Efectivo.
+          categoría del producto — y los flags del cliente si elegís uno. Cotizás{' '}
+          <strong>con factura</strong> (Venta Directa)
+          {efectivo ? (
+            <>; tildá &ldquo;Operación sin factura&rdquo; para cambiar a Efectivo.</>
+          ) : (
+            '.'
+          )}
         </p>
       </header>
       <ProductQuoteForm
         products={products}
         customers={customers}
         ventaDirectaId={ventaDirecta.id}
-        efectivoId={efectivo.id}
+        efectivoId={efectivo?.id ?? null}
         initialState={initialState}
         prefillNotice={prefillNotice}
       />

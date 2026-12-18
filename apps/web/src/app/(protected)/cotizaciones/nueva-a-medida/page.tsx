@@ -30,6 +30,7 @@ export default async function NewRapidQuotePage({
 }) {
   const user = await requirePermission('quote:create');
   const canReadCustomers = user.permissions.includes('customer:read');
+  const canNoInvoice = user.permissions.includes('pricing:no-invoice:read');
   const { from, solicitud } = await searchParams;
 
   // Desde una solicitud de personalización de la tienda (F15·3).
@@ -59,8 +60,10 @@ export default async function NewRapidQuotePage({
   ]);
 
   const ventaDirecta = channels.find((c) => c.slug === 'directa' && c.isActive);
-  const efectivo = channels.find((c) => c.slug === 'efectivo' && c.isActive);
-  if (!ventaDirecta || !efectivo) {
+  // Cotizar sin factura (Efectivo) pide "Ver precios sin factura" (F25·3): sin
+  // él, el form no muestra "Operación sin factura".
+  const efectivo = canNoInvoice ? channels.find((c) => c.slug === 'efectivo' && c.isActive) : null;
+  if (!ventaDirecta || efectivo === undefined) {
     notFound();
   }
 
@@ -84,8 +87,9 @@ export default async function NewRapidQuotePage({
         <h1 className="text-3xl font-bold">Cotización a medida</h1>
         <p className="text-muted-foreground">
           Para piezas personalizadas que no están en el catálogo. Cargás material, gramaje, tiempo
-          de impresión y mano de obra de cada componente para obtener un precio. Por default cotiza
-          con factura (Venta Directa); tildá &ldquo;Operación sin factura&rdquo; para Efectivo.
+          de impresión y mano de obra de cada componente para obtener un precio. Cotiza con factura
+          (Venta Directa)
+          {efectivo ? <>; tildá &ldquo;Operación sin factura&rdquo; para Efectivo.</> : '.'}
         </p>
         {fromRequest && (
           <div className="mt-3 space-y-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
@@ -104,7 +108,7 @@ export default async function NewRapidQuotePage({
         nonFilaments={nonFilaments}
         customers={customers}
         ventaDirectaId={ventaDirecta.id}
-        efectivoId={efectivo.id}
+        efectivoId={efectivo?.id ?? null}
         initialState={initialState}
         prefillNotice={notice.length > 0 ? notice : undefined}
         fromRequest={fromRequest}

@@ -96,6 +96,13 @@ describe('[int] Idempotencia del seed', () => {
     expect(perms.viewer).not.toContain('pricing:margins:read');
   });
 
+  it('ver precios sin factura es solo del admin, aunque termine en :read (F25·3)', async () => {
+    const perms = await permissionsByRole();
+    expect(perms.admin).toContain('pricing:no-invoice:read');
+    expect(perms.operator).not.toContain('pricing:no-invoice:read');
+    expect(perms.viewer).not.toContain('pricing:no-invoice:read');
+  });
+
   it('no les saca a los roles de sistema lo que un admin les volvió a dar (F25·1)', async () => {
     // El seed no los da, pero tampoco los borra: la revocación fue una sola vez,
     // por migración. Un admin se los devolvió desde Roles.
