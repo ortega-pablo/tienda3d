@@ -209,7 +209,7 @@ describe('[int] Pedidos B2B de la tienda', () => {
     expect(await prisma.quote.count()).toBe(0);
   });
 
-  it('al responderla, el sitio se entera; pasar a borrador no avisa', async () => {
+  it('al responderla, el sitio se entera; también al volverla a borrador o reenviarla (F28·7)', async () => {
     const { body: placed } = await post(body()).expect(201);
     const quote = await prisma.quote.findUniqueOrThrow({ where: { id: placed.id } });
     await prisma.outboxEvent.deleteMany();
@@ -218,20 +218,40 @@ describe('[int] Pedidos B2B de la tienda', () => {
         .patch(`/quotes/${placed.id}/status`)
         .set('Authorization', `Bearer ${token}`)
         .send({ status: next });
+    await status('REJECTED').expect(200);
     await status('DRAFT').expect(200);
-    expect(await prisma.outboxEvent.count()).toBe(0);
     await status('SENT').expect(200);
     await status('ACCEPTED').expect(200);
-    const [sent] = await prisma.outboxEvent.findMany({
+    const sent = await prisma.outboxEvent.findMany({
       where: { type: 'b2b_order.status_changed' },
+      orderBy: { createdAt: 'asc' },
     });
-    expect(sent!.payload).toMatchObject({
-      externalId: quote.externalId,
-      code: quote.code,
-      status: 'ACCEPTED',
-      totalCents: placed.totalCents,
-      changedAt: expect.any(String),
-    });
+    expect(sent.map((e) => (e.payload as { status: string }).status)).toEqual([
+      'REJECTED',
+      'DRAFT',
+      'SENT',
+      'ACCEPTED',
+    ]);
+    for (const event of sent) {
+      expect(event.payload).toMatchObject({
+        externalId: quote.externalId,
+        code: quote.code,
+        totalCents: placed.totalCents,
+        changedAt: expect.any(String),
+      });
+    }
+  });
+
+  it('una cotización que no vino de la tienda no le avisa nada', async () => {
+    const { body: placed } = await post(body()).expect(201);
+    await prisma.quote.update({ where: { id: placed.id }, data: { externalId: null } });
+    await prisma.outboxEvent.deleteMany();
+    await request(app.getHttpServer())
+      .patch(`/quotes/${placed.id}/status`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'DRAFT' })
+      .expect(200);
+    expect(await prisma.outboxEvent.count()).toBe(0);
   });
 
   it('en el panel: filtro, contador y colores en el detalle', async () => {

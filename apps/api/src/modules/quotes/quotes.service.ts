@@ -124,13 +124,6 @@ type ResolvedCustomerContext = {
   snapshot: CustomerSnapshot;
 };
 
-/** Los estados de un pedido de la tienda que le interesan al cliente (F21·3). */
-const STORE_NOTIFIED: QuoteStatus[] = [
-  QuoteStatus.ACCEPTED,
-  QuoteStatus.REJECTED,
-  QuoteStatus.EXPIRED,
-];
-
 @Injectable()
 export class QuotesService {
   constructor(
@@ -492,8 +485,10 @@ export class QuotesService {
         );
       }
 
-      // Un pedido de la tienda (F21·3): el cliente lo ve en Mi cuenta y le llega un mail.
-      if (existing.externalId && STORE_NOTIFIED.includes(status)) {
+      // Un pedido de la tienda (F21·3): el cliente lo ve en Mi cuenta y, si es la
+      // respuesta, le llega un mail. Volver a borrador o reenviarlo también se avisa
+      // (F28·7): la tienda lo muestra "En revisión del taller", sin mail.
+      if (existing.externalId) {
         await this.outbox.enqueue(tx, 'b2b_order.status_changed', {
           externalId: existing.externalId,
           code: existing.code,
