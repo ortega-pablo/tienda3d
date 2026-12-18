@@ -7,6 +7,7 @@ import {
 import { CustomerSource, CustomerSuspensionReason, CustomerType, Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
+import { visibleQuotes } from '../pricing/no-invoice';
 import type { CustomerPricingProfile } from '../pricing/pricing.types';
 
 export interface CustomerLite {
@@ -70,7 +71,14 @@ export class CustomersService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Listado de cotizaciones del cliente (resumen). */
-  async listQuotes(customerId: string): Promise<
+  /**
+   * `noInvoice`: si quien pide tiene "Ver precios sin factura" (F25·3); sin él,
+   * las cotizaciones del canal sin factura no aparecen.
+   */
+  async listQuotes(
+    customerId: string,
+    noInvoice: boolean,
+  ): Promise<
     Array<{
       id: string;
       code: string;
@@ -84,7 +92,7 @@ export class CustomersService {
     const customer = await this.prisma.customer.findUnique({ where: { id: customerId } });
     if (!customer) throw new NotFoundException('Cliente inexistente');
     const quotes = await this.prisma.quote.findMany({
-      where: { customerId },
+      where: { AND: [{ customerId }, visibleQuotes(noInvoice)] },
       orderBy: { createdAt: 'desc' },
       include: { items: { select: { id: true } } },
       take: 100,

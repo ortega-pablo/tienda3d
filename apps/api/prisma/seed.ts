@@ -56,8 +56,6 @@ const PERMISSIONS = [
   'user:manage',
   'role:manage',
   'audit:read',
-  // Sensitive: see "cash without invoice" prices
-  'pricing:no-invoice:read',
 ] as const;
 
 /**
@@ -95,8 +93,11 @@ const ECOMMERCE_PERMISSIONS = [
  * - F25·2 (D26, `20261218020000_costos_y_margenes`): ver costos y márgenes, el
  *   desglose de cada cotización y el markup y la ganancia del catálogo de un
  *   cliente.
+ * - F25·3 (D27, `20261218030000_precios_sin_factura`): ver precios sin factura,
+ *   cotizar con Efectivo y ver sus precios. Hasta acá vivía en PERMISSIONS y el
+ *   de solo lectura lo recibía por terminar en `:read`; la migración se lo sacó.
  */
-const ADMIN_ONLY_PERMISSIONS = ['pricing:margins:read'] as const;
+const ADMIN_ONLY_PERMISSIONS = ['pricing:margins:read', 'pricing:no-invoice:read'] as const;
 
 /**
  * Permisos que los roles de sistema dejaron de tener: el seed no se los da. Las
@@ -123,7 +124,6 @@ const OPERATOR_PERMS = PERMISSIONS.filter(
       'parameter:write',
       'user:manage',
       'role:manage',
-      'pricing:no-invoice:read',
       // El operador gestiona clientes pero no sus cuentas de portal.
       'customer:portal:manage',
     ].includes(p) && !isRevoked('operator', p),

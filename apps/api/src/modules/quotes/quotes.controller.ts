@@ -25,7 +25,11 @@ import {
   type QuoteTypeValue,
 } from '@tienda3d/shared';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
-import { MARGINS_PERMISSION, Permissions } from '@/common/decorators/permissions.decorator';
+import {
+  MARGINS_PERMISSION,
+  NO_INVOICE_PERMISSION,
+  Permissions,
+} from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
@@ -53,6 +57,9 @@ const _typeMatchesPrisma: AssertEqual<QuoteTypeValue, QuoteType> = true;
 void _statusMatchesPrisma;
 void _typeMatchesPrisma;
 
+/** Si quien pide puede cotizar sin factura y ver esos precios (F25·3, D27). */
+const canNoInvoice = (user: AccessPayload) => user.permissions.includes(NO_INVOICE_PERMISSION);
+
 @UseGuards(PermissionsGuard)
 @Controller('quotes')
 export class QuotesController {
@@ -64,8 +71,11 @@ export class QuotesController {
 
   @Permissions('quote:read')
   @Get()
-  list(@Query(ZodValidation(listQuerySchema)) query: z.infer<typeof listQuerySchema>) {
-    return this.quotes.list(query);
+  list(
+    @Query(ZodValidation(listQuerySchema)) query: z.infer<typeof listQuerySchema>,
+    @CurrentUser() user: AccessPayload,
+  ) {
+    return this.quotes.list(query, canNoInvoice(user));
   }
 
   /** Para el contador del menú: pedidos de la tienda sin responder (F21·3). */
@@ -77,17 +87,19 @@ export class QuotesController {
 
   @Permissions('quote:read')
   @Get(':id')
-  get(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
+  async get(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
+    await this.quotes.assertVisible(id, canNoInvoice(user));
     // El desglose del cálculo sale solo con "Ver costos y márgenes" (F25·2).
     return this.quotes.get(id, user.permissions.includes(MARGINS_PERMISSION));
   }
 
   @Permissions('quote:create')
   @Post()
-  create(
+  async create(
     @Body(ZodValidation(createSchema)) body: z.infer<typeof createSchema>,
     @CurrentUser() user: AccessPayload,
   ) {
+    await this.quotes.assertCanQuoteWith(body.channelId, canNoInvoice(user));
     // customerName puede venir vacío si vino customerId; el service completa
     // del Customer. Si no hay ninguno de los dos, falla en el service.
     return this.quotes.create({ ...body, customerName: body.customerName ?? '' }, user.sub);
@@ -95,7 +107,11 @@ export class QuotesController {
 
   @Permissions('quote:create')
   @Post('preview-item')
-  preview(@Body(ZodValidation(previewSchema)) body: z.infer<typeof previewSchema>) {
+  async preview(
+    @Body(ZodValidation(previewSchema)) body: z.infer<typeof previewSchema>,
+    @CurrentUser() user: AccessPayload,
+  ) {
+    await this.quotes.assertCanQuoteWith(body.channelId, canNoInvoice(user));
     return this.quotes.previewItem(body.item, body.channelId, body.customerId ?? null);
   }
 
@@ -113,9 +129,11 @@ export class QuotesController {
    */
   @Permissions('quote:create')
   @Post('keychain-matrix')
-  keychainMatrix(
+  async keychainMatrix(
     @Body(ZodValidation(keychainMatrixSchema)) body: z.infer<typeof keychainMatrixSchema>,
+    @CurrentUser() user: AccessPayload,
   ) {
+    await this.quotes.assertCanQuoteWith(body.channelId, canNoInvoice(user));
     return this.quotes.keychainMatrix(body);
   }
 
@@ -124,11 +142,12 @@ export class QuotesController {
   // de mes. Con `quote:read` el rol viewer podía cerrar ventas.
   @Permissions('quote:create')
   @Patch(':id/status')
-  setStatus(
+  async setStatus(
     @Param('id') id: string,
     @Body(ZodValidation(statusSchema)) body: z.infer<typeof statusSchema>,
     @CurrentUser() user: AccessPayload,
   ) {
+    await this.quotes.assertVisible(id, canNoInvoice(user));
     return this.quotes.setStatus(id, body.status, user.sub);
   }
 
@@ -136,12 +155,18 @@ export class QuotesController {
   @Delete(':id')
   @HttpCode(204)
   async remove(@Param('id') id: string, @CurrentUser() user: AccessPayload): Promise<void> {
+    await this.quotes.assertVisible(id, canNoInvoice(user));
     await this.quotes.remove(id, user.sub);
   }
 
   @Permissions('quote:export')
   @Get(':id/pdf')
-  async downloadPdf(@Param('id') id: string, @Res() res: Response): Promise<void> {
+  async downloadPdf(
+    @Param('id') id: string,
+    @Res() res: Response,
+    @CurrentUser() user: AccessPayload,
+  ): Promise<void> {
+    await this.quotes.assertVisible(id, canNoInvoice(user));
     const quote = await this.quotes.get(id);
     const buffer = await this.pdf.generateQuotePdf(quote);
     res.setHeader('Content-Type', 'application/pdf');

@@ -194,7 +194,8 @@ interface KeychainMatrix {
  * El canal no es seleccionable: por default cotiza contra Venta Directa
  * (`ventaDirectaId`), y cuando el usuario tilda "Operación sin factura"
  * el canal pasa a Efectivo (`efectivoId`). Los ids se hidratan del
- * server-side al cargar la página.
+ * server-side al cargar la página. Sin "Ver precios sin factura" (F25·3),
+ * `efectivoId` es null y la casilla no aparece.
  */
 export function RapidQuoteForm({
   filaments,
@@ -214,7 +215,7 @@ export function RapidQuoteForm({
   nonFilaments: MaterialLite[];
   customers: CustomerOption[];
   ventaDirectaId: string;
-  efectivoId: string;
+  efectivoId: string | null;
   mode?: 'adhoc' | 'keychain';
   keychainTiers?: KeychainTierLite[];
   /** Precarga al re-cotizar desde una cotización existente (ver quote-prefill.ts). */
@@ -263,8 +264,10 @@ export function RapidQuoteForm({
         : { name: '', email: '', phone: '', notes: '' },
   );
   // Sin tildar = con factura = Venta Directa. Tildado = sin factura = Efectivo.
-  const [withoutInvoice, setWithoutInvoice] = useState(initialState?.withoutInvoice ?? false);
-  const channelId = withoutInvoice ? efectivoId : ventaDirectaId;
+  const [withoutInvoice, setWithoutInvoice] = useState(
+    efectivoId !== null && (initialState?.withoutInvoice ?? false),
+  );
+  const channelId = withoutInvoice && efectivoId ? efectivoId : ventaDirectaId;
 
   const selectedCustomer = customers.find((c) => c.id === customerId) ?? null;
 
@@ -924,22 +927,24 @@ export function RapidQuoteForm({
                 onChange={(e) => setDiscount(e.target.value)}
               />
             </Field>
-            <div className="sm:col-span-2 rounded-md border bg-muted/20 p-3">
-              <Checkbox
-                label="Operación sin factura"
-                checked={withoutInvoice}
-                onChange={(e) => {
-                  setWithoutInvoice(e.target.checked);
-                  setPreview(null); // invalida preview previa
-                  setGroupPreviews(null);
-                }}
-              />
-              <p className="mt-1 text-xs text-muted-foreground">
-                {withoutInvoice
-                  ? 'Aplica el canal Efectivo (sin IVA ni régimen).'
-                  : 'Aplica el canal Venta Directa (con régimen unificado).'}
-              </p>
-            </div>
+            {efectivoId && (
+              <div className="sm:col-span-2 rounded-md border bg-muted/20 p-3">
+                <Checkbox
+                  label="Operación sin factura"
+                  checked={withoutInvoice}
+                  onChange={(e) => {
+                    setWithoutInvoice(e.target.checked);
+                    setPreview(null); // invalida preview previa
+                    setGroupPreviews(null);
+                  }}
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {withoutInvoice
+                    ? 'Aplica el canal Efectivo (sin IVA ni régimen).'
+                    : 'Aplica el canal Venta Directa (con régimen unificado).'}
+                </p>
+              </div>
+            )}
             <div className="sm:col-span-2">
               <Field label="Notas">
                 <Input value={notes} onChange={(e) => setNotes(e.target.value)} />

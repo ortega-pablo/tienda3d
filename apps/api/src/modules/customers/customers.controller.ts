@@ -17,10 +17,15 @@ import { CustomerType } from '@prisma/client';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
-import { MARGINS_PERMISSION, Permissions } from '@/common/decorators/permissions.decorator';
+import {
+  MARGINS_PERMISSION,
+  NO_INVOICE_PERMISSION,
+  Permissions,
+} from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
+import { withoutNoInvoicePrices } from '../pricing/no-invoice';
 import { CustomerCatalogPdfService } from './customer-catalog-pdf.service';
 import { CustomerCatalogService, withoutMargins } from './customer-catalog.service';
 import { CustomerCronService } from './customer-cron.service';
@@ -67,6 +72,9 @@ const suspensionInputSchema = z.object({
   suspend: z.boolean(),
 });
 
+/** Si quien pide puede ver los precios sin factura (F25·3, D27). */
+const canNoInvoice = (user: AccessPayload) => user.permissions.includes(NO_INVOICE_PERMISSION);
+
 @UseGuards(PermissionsGuard)
 @Controller('customers')
 export class CustomersController {
@@ -95,14 +103,20 @@ export class CustomersController {
 
   @Permissions('customer:read')
   @Get(':id/products/:productId/prices')
-  productPrices(@Param('id') id: string, @Param('productId') productId: string) {
-    return this.customerPricing.forCustomerProduct(id, productId);
+  async productPrices(
+    @Param('id') id: string,
+    @Param('productId') productId: string,
+    @CurrentUser() user: AccessPayload,
+  ) {
+    const prices = await this.customerPricing.forCustomerProduct(id, productId);
+    // Los del canal sin factura salen solo con "Ver precios sin factura" (F25·3).
+    return canNoInvoice(user) ? prices : withoutNoInvoicePrices(prices);
   }
 
   @Permissions('customer:read')
   @Get(':id/quotes')
-  quotes(@Param('id') id: string) {
-    return this.customers.listQuotes(id);
+  quotes(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
+    return this.customers.listQuotes(id, canNoInvoice(user));
   }
 
   @Permissions('customer:read')
@@ -114,7 +128,7 @@ export class CustomersController {
   @Permissions('customer:read')
   @Get(':id/catalog')
   async catalogJson(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
-    const catalog = await this.catalog.forCustomer(id);
+    const catalog = await this.catalog.forCustomer(id, { noInvoice: canNoInvoice(user) });
     // El markup y la ganancia salen solo con "Ver costos y márgenes" (F25·2).
     return user.permissions.includes(MARGINS_PERMISSION) ? catalog : withoutMargins(catalog);
   }
@@ -134,7 +148,7 @@ export class CustomersController {
     if (showMargins && !user.permissions.includes(MARGINS_PERMISSION)) {
       throw new ForbiddenException(`Permiso requerido: ${MARGINS_PERMISSION}`);
     }
-    const data = await this.catalog.forCustomer(id);
+    const data = await this.catalog.forCustomer(id, { noInvoice: canNoInvoice(user) });
     const buffer = await this.catalogPdf.render(data, { showMargins });
     const safeName = data.customerName.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
     const suffix = showMargins ? '-interno' : '';

@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec } from '@/common/utils/decimal';
+import { visibleQuotes } from '../pricing/no-invoice';
 
 @Injectable()
 export class CsvService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async quotesCsv(): Promise<string> {
+  /** `noInvoice`: sin "Ver precios sin factura" quedan afuera las del canal sin factura (F25·3). */
+  async quotesCsv(noInvoice: boolean): Promise<string> {
     const quotes = await this.prisma.quote.findMany({
+      where: visibleQuotes(noInvoice),
       orderBy: { createdAt: 'desc' },
       include: {
         channel: { select: { name: true } },

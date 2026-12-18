@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { ProductionStatus, QuoteStatus } from '@prisma/client';
+import { Prisma, ProductionStatus, QuoteStatus } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec } from '@/common/utils/decimal';
+import { visibleQuotes } from '../pricing/no-invoice';
 
 export interface DashboardKpis {
   quotesThisMonth: { count: number; total: number };
@@ -23,10 +24,15 @@ export interface DashboardKpis {
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async dashboard(): Promise<DashboardKpis> {
+  /**
+   * `noInvoice`: sin "Ver precios sin factura", las cotizaciones del canal sin
+   * factura no cuentan en ningún número del tablero (F25·3).
+   */
+  async dashboard(noInvoice: boolean): Promise<DashboardKpis> {
     const monthStart = new Date();
     monthStart.setDate(1);
     monthStart.setHours(0, 0, 0, 0);
+    const visible = visibleQuotes(noInvoice);
 
     const [
       monthQuotes,
@@ -37,11 +43,12 @@ export class ReportsService {
       allMaterialsWithPrice,
     ] = await Promise.all([
       this.prisma.quote.findMany({
-        where: { createdAt: { gte: monthStart } },
+        where: { AND: [{ createdAt: { gte: monthStart } }, visible] },
         select: { total: true },
       }),
       this.prisma.quote.groupBy({
         by: ['status'],
+        where: visible,
         _count: { _all: true },
       }),
       this.prisma.productionOrder.count({
@@ -97,7 +104,7 @@ export class ReportsService {
       return acc + dec(m.currentStock) * dec(price);
     }, 0);
 
-    const topProducts = await this.computeTopProducts(monthStart);
+    const topProducts = await this.computeTopProducts(monthStart, visible);
 
     return {
       quotesThisMonth: {
@@ -118,13 +125,14 @@ export class ReportsService {
 
   private async computeTopProducts(
     monthStart: Date,
+    visible: Prisma.QuoteWhereInput,
   ): Promise<DashboardKpis['topProducts']> {
     const [quotedItems, producedOrders] = await Promise.all([
       this.prisma.quoteItem.groupBy({
         by: ['productId'],
         where: {
           productId: { not: null },
-          quote: { createdAt: { gte: monthStart } },
+          quote: { AND: [{ createdAt: { gte: monthStart } }, visible] },
         },
         _sum: { quantity: true },
       }),

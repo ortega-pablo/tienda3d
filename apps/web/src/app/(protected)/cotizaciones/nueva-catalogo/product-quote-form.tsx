@@ -86,8 +86,12 @@ export function ProductQuoteForm({
   customers: CustomerOption[];
   /** Id del canal "Venta Directa" — default (con factura). */
   ventaDirectaId: string;
-  /** Id del canal "Efectivo" — usado cuando se tilda "sin factura". */
-  efectivoId: string;
+  /**
+   * Id del canal "Efectivo" — usado cuando se tilda "sin factura". `null` si
+   * quien cotiza no tiene "Ver precios sin factura" (F25·3): la casilla no
+   * aparece y se cotiza siempre con Venta Directa.
+   */
+  efectivoId: string | null;
   /** Precarga al re-cotizar desde una cotización existente (ver quote-prefill.ts). */
   initialState?: ProductQuoteInitialState;
   /** Avisos de precarga (p.ej. producto del payload que ya no está activo). */
@@ -107,8 +111,10 @@ export function ProductQuoteForm({
   );
   // Default: sin tildar = con factura = Venta Directa.
   // Tildado = sin factura = canal Efectivo.
-  const [withoutInvoice, setWithoutInvoice] = useState(initialState?.withoutInvoice ?? false);
-  const channelId = withoutInvoice ? efectivoId : ventaDirectaId;
+  const [withoutInvoice, setWithoutInvoice] = useState(
+    efectivoId !== null && (initialState?.withoutInvoice ?? false),
+  );
+  const channelId = withoutInvoice && efectivoId ? efectivoId : ventaDirectaId;
   const [discount, setDiscount] = useState(initialState?.discount ?? '0');
   const [notes, setNotes] = useState(initialState?.notes ?? '');
   const [items, setItems] = useState<ItemDraft[]>(
@@ -244,9 +250,8 @@ export function ProductQuoteForm({
       <div className="space-y-4 lg:col-span-2">
         {initialState && (
           <div className="rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
-            📋 Precargado desde otra cotización. Revisá los valores y editá lo que necesites
-            antes de guardar — se crea una <strong>cotización nueva</strong> con precios
-            recalculados.
+            📋 Precargado desde otra cotización. Revisá los valores y editá lo que necesites antes
+            de guardar — se crea una <strong>cotización nueva</strong> con precios recalculados.
             {prefillNotice && prefillNotice.length > 0 && (
               <ul className="mt-2 list-disc pl-5 text-xs text-destructive">
                 {prefillNotice.map((n, i) => (
@@ -305,19 +310,20 @@ export function ProductQuoteForm({
                     <option value="">— Sin cliente registrado (walk-in) —</option>
                     {customers.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name} ({c.type === 'WHOLESALE'
+                        {c.name} (
+                        {c.type === 'WHOLESALE'
                           ? 'Mayorista'
                           : c.type === 'CONSIGNMENT'
                             ? 'Consignación'
                             : c.type === 'SPECIAL'
                               ? 'Especial'
-                              : 'Estándar'})
+                              : 'Estándar'}
+                        )
                       </option>
                     ))}
                   </select>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Si elegís uno, se autocompletan datos y aplican sus reglas de pricing al
-                    motor.
+                    Si elegís uno, se autocompletan datos y aplican sus reglas de pricing al motor.
                   </p>
                 </Field>
               </div>
@@ -355,18 +361,20 @@ export function ProductQuoteForm({
                 onChange={(e) => setDiscount(e.target.value)}
               />
             </Field>
-            <div className="sm:col-span-2 rounded-md border bg-muted/20 p-3">
-              <Checkbox
-                label="Operación sin factura"
-                checked={withoutInvoice}
-                onChange={(e) => setWithoutInvoice(e.target.checked)}
-              />
-              <p className="mt-1 text-xs text-muted-foreground">
-                {withoutInvoice
-                  ? 'Aplica escalas del canal Efectivo (sin IVA ni régimen).'
-                  : 'Aplica escalas de Venta Directa (con régimen unificado).'}
-              </p>
-            </div>
+            {efectivoId && (
+              <div className="sm:col-span-2 rounded-md border bg-muted/20 p-3">
+                <Checkbox
+                  label="Operación sin factura"
+                  checked={withoutInvoice}
+                  onChange={(e) => setWithoutInvoice(e.target.checked)}
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {withoutInvoice
+                    ? 'Aplica escalas del canal Efectivo (sin IVA ni régimen).'
+                    : 'Aplica escalas de Venta Directa (con régimen unificado).'}
+                </p>
+              </div>
+            )}
             <div className="sm:col-span-2">
               <Field label="Notas">
                 <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -514,8 +522,10 @@ function Field({
 
 function PreviewLine({ result }: { result: ItemPreview | 'loading' | 'error' | undefined }) {
   if (!result) return <span className="text-xs text-muted-foreground">Sin calcular</span>;
-  if (result === 'loading') return <span className="text-xs text-muted-foreground">Calculando…</span>;
-  if (result === 'error') return <span className="text-xs text-destructive">Error al calcular</span>;
+  if (result === 'loading')
+    return <span className="text-xs text-muted-foreground">Calculando…</span>;
+  if (result === 'error')
+    return <span className="text-xs text-destructive">Error al calcular</span>;
   return (
     <div className="text-right text-sm">
       <div className="font-mono font-semibold">{formatMoney(result.lineTotal)}</div>
