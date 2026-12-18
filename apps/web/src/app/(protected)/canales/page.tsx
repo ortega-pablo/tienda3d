@@ -1,5 +1,5 @@
 import { api } from '@/lib/api-server';
-import { requirePermission } from '@/lib/auth';
+import { hasPermission, requirePermission } from '@/lib/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ChannelsManager, type ChannelDto } from './channels-manager';
 import { GlobalPricingCard } from './global-pricing-card';
@@ -10,17 +10,15 @@ interface ParameterDto {
 }
 
 export default async function ChannelsPage() {
-  await requirePermission('channel:read');
+  const user = await requirePermission('channel:read');
+  // La comisión y el régimen son parámetros: sin parameter:read (el de solo
+  // lectura, F25·1) no se piden y la tarjeta no aparece.
+  const canReadParameters = hasPermission(user, 'parameter:read');
   const [channels, parameters] = await Promise.all([
     api<ChannelDto[]>('/channels'),
-    api<ParameterDto[]>('/parameters'),
+    canReadParameters ? api<ParameterDto[]>('/parameters') : Promise.resolve(null),
   ]);
-  const directSaleCommissionPct = Number(
-    parameters.find((p) => p.key === 'direct_sale_commission_pct')?.value ?? '0',
-  );
-  const unifiedRegimePct = Number(
-    parameters.find((p) => p.key === 'unified_regime_pct')?.value ?? '0',
-  );
+  const param = (key: string) => Number(parameters?.find((p) => p.key === key)?.value ?? '0');
 
   return (
     <div className="space-y-6">
@@ -32,10 +30,12 @@ export default async function ChannelsPage() {
         </p>
       </header>
 
-      <GlobalPricingCard
-        directSaleCommissionPct={directSaleCommissionPct}
-        unifiedRegimePct={unifiedRegimePct}
-      />
+      {parameters && (
+        <GlobalPricingCard
+          directSaleCommissionPct={param('direct_sale_commission_pct')}
+          unifiedRegimePct={param('unified_regime_pct')}
+        />
+      )}
 
       <Card>
         <CardHeader>
