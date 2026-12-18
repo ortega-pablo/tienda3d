@@ -77,6 +77,39 @@ describe('[int] Idempotencia del seed', () => {
     expect(perms.viewer).not.toContain('customer:write');
   });
 
+  it('Administración queda para el admin (F25·1)', async () => {
+    const perms = await permissionsByRole();
+    for (const key of ['user:read', 'audit:read', 'parameter:read']) {
+      expect(perms.admin).toContain(key);
+      expect(perms.viewer).not.toContain(key);
+    }
+    expect(perms.operator).not.toContain('user:read');
+    expect(perms.operator).not.toContain('audit:read');
+    // El cotizador de llaveros y los canales leen la configuración con él.
+    expect(perms.operator).toContain('parameter:read');
+  });
+
+  it('no les saca a los roles de sistema lo que un admin les volvió a dar (F25·1)', async () => {
+    // El seed no los da, pero tampoco los borra: la revocación fue una sola vez,
+    // por migración. Un admin se los devolvió desde Roles.
+    const grant = async (roleName: string, keys: string[]) => {
+      const role = await prisma.role.findUniqueOrThrow({ where: { name: roleName } });
+      const perms = await prisma.permission.findMany({ where: { key: { in: keys } } });
+      await prisma.rolePermission.createMany({
+        data: perms.map((p) => ({ roleId: role.id, permissionId: p.id })),
+        skipDuplicates: true,
+      });
+    };
+    await grant('operator', ['audit:read']);
+    await grant('viewer', ['parameter:read']);
+
+    runSeed();
+
+    const perms = await permissionsByRole();
+    expect(perms.operator).toContain('audit:read');
+    expect(perms.viewer).toContain('parameter:read');
+  });
+
   it('conserva los permisos que un admin agregó desde la UI', async () => {
     const viewer = await prisma.role.findUniqueOrThrow({ where: { name: 'viewer' } });
     const extra = await prisma.permission.findUniqueOrThrow({ where: { key: 'quote:export' } });

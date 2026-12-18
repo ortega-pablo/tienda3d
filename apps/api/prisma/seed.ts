@@ -87,7 +87,25 @@ const ECOMMERCE_PERMISSIONS = [
   'ecommerce:payments',
 ] as const;
 
-const VIEWER_PERMS = PERMISSIONS.filter((p) => p.endsWith(':read'));
+/**
+ * Permisos que los roles de sistema dejaron de tener: el seed no se los da. Las
+ * bases existentes los perdieron una sola vez, por migración; el seed nunca
+ * saca permisos, así que si un admin se los vuelve a dar desde Roles, quedan.
+ *
+ * - F25·1 (D25, `20261218010000_administracion_solo_admin`): usuarios, roles,
+ *   auditoría e integraciones quedan para el admin. El de solo lectura tampoco
+ *   ve Parámetros; el operador conserva `parameter:read` porque el cotizador de
+ *   llaveros y los canales leen la configuración con él.
+ */
+const REVOKED_PERMS = {
+  operator: ['user:read', 'audit:read'],
+  viewer: ['user:read', 'audit:read', 'parameter:read'],
+} as const satisfies Record<'operator' | 'viewer', readonly (typeof PERMISSIONS)[number][]>;
+
+const isRevoked = (role: keyof typeof REVOKED_PERMS, key: string) =>
+  (REVOKED_PERMS[role] as readonly string[]).includes(key);
+
+const VIEWER_PERMS = PERMISSIONS.filter((p) => p.endsWith(':read') && !isRevoked('viewer', p));
 const OPERATOR_PERMS = PERMISSIONS.filter(
   (p) =>
     ![
@@ -97,7 +115,7 @@ const OPERATOR_PERMS = PERMISSIONS.filter(
       'pricing:no-invoice:read',
       // El operador gestiona clientes pero no sus cuentas de portal.
       'customer:portal:manage',
-    ].includes(p),
+    ].includes(p) && !isRevoked('operator', p),
 );
 
 async function seedPermissions() {
@@ -132,8 +150,8 @@ async function seedRoles() {
     // Admin > Roles. Correr el seed sobre una base existente dejaba a admin,
     // operator y viewer sin acceso al módulo de clientes.
     //
-    // Si alguna vez hace falta REVOCAR un permiso desde el seed, hacerlo
-    // explícito con una lista de revocación por rol, nunca con un borrado ciego.
+    // Lo que un rol de sistema deja de tener sale de su lista (REVOKED_PERMS)
+    // y se le saca una sola vez, por migración: el seed nunca borra permisos.
     await prisma.rolePermission.createMany({
       data: permissionKeys
         .map((k) => byKey.get(k))
