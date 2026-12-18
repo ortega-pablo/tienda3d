@@ -9,9 +9,9 @@ import { QuoteItemBreakdown } from './quote-item-breakdown';
 
 export default async function QuoteDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePermission('quote:read');
-  // El desglose de cálculo es solo para admins (mismo permiso que la config
-  // sensible). El backend además lo omite del DTO si no hay permiso.
-  const canSeeBreakdown = user.permissions.includes('parameter:read');
+  // El desglose del cálculo pide "Ver costos y márgenes" (F25·2). La API
+  // además lo omite del DTO si no hay permiso.
+  const canSeeBreakdown = user.permissions.includes('pricing:margins:read');
   const { id } = await params;
 
   let quote: QuoteDto;
@@ -173,7 +173,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                       </tr>,
                     );
                   }
-                  // Desglose de cálculo (solo admin). Snapshot fiel al crear;
+                  // Desglose de cálculo (con permiso). Snapshot fiel al crear;
                   // B4: fallback para cotizaciones previas a la feature.
                   if (canSeeBreakdown) {
                     rows.push(

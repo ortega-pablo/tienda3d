@@ -1,10 +1,13 @@
 import { notFound } from 'next/navigation';
 import { api, ApiError } from '@/lib/api-server';
-import { requirePermission } from '@/lib/auth';
+import { hasPermission, requirePermission } from '@/lib/auth';
 import { CatalogView, type Catalog } from './catalog-view';
 
 export default async function CustomerCatalogPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePermission('customer:read');
+  const user = await requirePermission('customer:read');
+  // El markup y la ganancia piden "Ver costos y márgenes" (F25·2): sin él, la
+  // API no los manda y rechaza el PDF interno.
+  const canSeeMargins = hasPermission(user, 'pricing:margins:read');
   const { id } = await params;
 
   let catalog: Catalog;
@@ -15,5 +18,5 @@ export default async function CustomerCatalogPage({ params }: { params: Promise<
     throw err;
   }
 
-  return <CatalogView catalog={catalog} />;
+  return <CatalogView catalog={catalog} canSeeMargins={canSeeMargins} />;
 }

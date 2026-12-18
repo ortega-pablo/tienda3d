@@ -6,9 +6,9 @@ type KeychainBreakdown = NonNullable<Breakdown['keychain']>;
 
 /**
  * Panel colapsable con el desglose de cálculo de un ítem (costo Logic C v3 +
- * precio: markup, comisión, régimen, ganancia y margen). Solo se renderiza para
- * admins (el server lo gatea por permiso) y cuando hay snapshot. Server
- * component: usa `<details>` nativo, sin JS de cliente.
+ * precio: markup, comisión, régimen, ganancia y margen). Solo se renderiza con
+ * "Ver costos y márgenes" (la API lo gatea con el mismo permiso) y cuando hay
+ * snapshot. Server component: usa `<details>` nativo, sin JS de cliente.
  *
  * Un llavero personalizado (F24·1) trae las dos bases: la tanda y el llavero
  * individual. El cliente ve un solo renglón; acá se ve de dónde sale su total.
@@ -19,7 +19,7 @@ export function QuoteItemBreakdown({ breakdown }: { breakdown: Breakdown }) {
       <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-muted-foreground marker:content-[''] hover:text-foreground">
         <span className="inline-flex items-center gap-1">
           <span className="transition-transform group-open:rotate-90">▸</span>
-          Ver desglose del cálculo (admin)
+          Ver desglose del cálculo
         </span>
       </summary>
       {breakdown.keychain ? (
