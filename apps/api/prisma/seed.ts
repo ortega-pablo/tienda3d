@@ -50,7 +50,6 @@ const PERMISSIONS = [
   // Customers (staff)
   'customer:read',
   'customer:write',
-  'customer:portal:manage',
   // Admin
   'user:read',
   'user:manage',
@@ -88,7 +87,8 @@ const ECOMMERCE_PERMISSIONS = [
 /**
  * Permisos del panel que son solo del admin. Viven fuera de PERMISSIONS por lo
  * mismo que los de la tienda: el filtro `endsWith(':read')` se los daría al
- * viewer. Llegan a las bases existentes por migración, con su descripción.
+ * viewer, y el operador recibe todo lo de PERMISSIONS que no tenga excluido.
+ * Llegan a las bases existentes por migración, con su descripción.
  *
  * - F25·2 (D26, `20261218020000_costos_y_margenes`): ver costos y márgenes, el
  *   desglose de cada cotización y el markup y la ganancia del catálogo de un
@@ -96,8 +96,16 @@ const ECOMMERCE_PERMISSIONS = [
  * - F25·3 (D27, `20261218030000_precios_sin_factura`): ver precios sin factura,
  *   cotizar con Efectivo y ver sus precios. Hasta acá vivía en PERMISSIONS y el
  *   de solo lectura lo recibía por terminar en `:read`; la migración se lo sacó.
+ * - F25·4 (D28, `20261219010000_catalogo_en_la_tienda`): habilitar el catálogo
+ *   en la tienda, la casilla "Catálogo en la tienda" de la ficha de un cliente.
+ *   Es el `customer:portal:manage` del portal viejo; vivía en PERMISSIONS con
+ *   una excepción para que el operador no lo recibiera.
  */
-const ADMIN_ONLY_PERMISSIONS = ['pricing:margins:read', 'pricing:no-invoice:read'] as const;
+const ADMIN_ONLY_PERMISSIONS = [
+  'pricing:margins:read',
+  'pricing:no-invoice:read',
+  'customer:portal:manage',
+] as const;
 
 /**
  * Permisos que los roles de sistema dejaron de tener: el seed no se los da. Las
@@ -120,13 +128,7 @@ const isRevoked = (role: keyof typeof REVOKED_PERMS, key: string) =>
 const VIEWER_PERMS = PERMISSIONS.filter((p) => p.endsWith(':read') && !isRevoked('viewer', p));
 const OPERATOR_PERMS = PERMISSIONS.filter(
   (p) =>
-    ![
-      'parameter:write',
-      'user:manage',
-      'role:manage',
-      // El operador gestiona clientes pero no sus cuentas de portal.
-      'customer:portal:manage',
-    ].includes(p) && !isRevoked('operator', p),
+    !['parameter:write', 'user:manage', 'role:manage'].includes(p) && !isRevoked('operator', p),
 );
 
 async function seedPermissions() {

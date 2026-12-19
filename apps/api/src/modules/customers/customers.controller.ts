@@ -21,6 +21,7 @@ import {
   MARGINS_PERMISSION,
   NO_INVOICE_PERMISSION,
   Permissions,
+  STORE_CATALOG_PERMISSION,
 } from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
@@ -74,6 +75,10 @@ const suspensionInputSchema = z.object({
 
 /** Si quien pide puede ver los precios sin factura (F25·3, D27). */
 const canNoInvoice = (user: AccessPayload) => user.permissions.includes(NO_INVOICE_PERMISSION);
+
+/** Si quien pide puede abrir o cerrar el catálogo de un cliente en la tienda (F25·4, D28). */
+const canStoreCatalog = (user: AccessPayload) =>
+  user.permissions.includes(STORE_CATALOG_PERMISSION);
 
 @UseGuards(PermissionsGuard)
 @Controller('customers')
@@ -181,12 +186,15 @@ export class CustomersController {
 
   // ---------- Escritura: Customer ----------
 
+  // Si el pedido cambia "Catálogo en la tienda", pide además
+  // STORE_CATALOG_PERMISSION (F25·4): sin él, 403 y no se guarda nada.
   @Permissions('customer:write')
   @Post()
   async create(
     @Body(ZodValidation(customerInputSchema)) body: z.infer<typeof customerInputSchema>,
+    @CurrentUser() user: AccessPayload,
   ) {
-    const { id } = await this.write.create(body);
+    const { id } = await this.write.create(body, canStoreCatalog(user));
     return this.customers.getWithRelations(id);
   }
 
@@ -195,8 +203,9 @@ export class CustomersController {
   async update(
     @Param('id') id: string,
     @Body(ZodValidation(customerUpdateSchema)) body: z.infer<typeof customerUpdateSchema>,
+    @CurrentUser() user: AccessPayload,
   ) {
-    await this.write.update(id, body);
+    await this.write.update(id, body, canStoreCatalog(user));
     return this.customers.getWithRelations(id);
   }
 

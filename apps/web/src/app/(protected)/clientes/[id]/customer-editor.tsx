@@ -102,6 +102,9 @@ export function CustomerEditor({
 }) {
   const can = useHasPermission();
   const canWrite = can('customer:write');
+  // "Habilitar el catálogo en la tienda" (F25·4): sin él, la casilla no se
+  // puede cambiar y la API rechaza un pedido que la cambie.
+  const canStoreCatalog = can('customer:portal:manage');
   const router = useRouter();
   const confirm = useConfirm();
   const initial = useMemo(() => fromCustomer(customer ?? null), [customer]);
@@ -129,7 +132,7 @@ export function CustomerEditor({
           taxId: form.taxId.trim() || null,
           notes: form.notes.trim() || null,
           isActive: form.isActive,
-          hasPortalAccess: form.hasPortalAccess,
+          ...(canStoreCatalog ? { hasPortalAccess: form.hasPortalAccess } : {}),
           skipChannelCommission: form.skipChannelCommission,
           skipMarketing: form.skipMarketing,
           skipRegime: form.skipRegime,
@@ -288,6 +291,7 @@ export function CustomerEditor({
               <Checkbox
                 label="Catálogo en la tienda"
                 checked={form.hasPortalAccess}
+                disabled={!canStoreCatalog}
                 onChange={(e) => setForm({ ...form, hasPortalAccess: e.target.checked })}
               />
               <p className="text-xs text-muted-foreground">
@@ -295,6 +299,11 @@ export function CustomerEditor({
                   ? 'Tiene cuenta en la tienda: ve sus precios en Mi cuenta.'
                   : 'El cliente tiene que registrarse en la tienda con el email de esta ficha.'}
               </p>
+              {!readOnly && !canStoreCatalog && (
+                <p className="text-xs text-muted-foreground">
+                  La cambia quien tiene el permiso «Habilitar el catálogo en la tienda».
+                </p>
+              )}
             </div>
           </div>
         </fieldset>

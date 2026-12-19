@@ -70,9 +70,7 @@ describe('[int] Idempotencia del seed', () => {
     for (const role of ['admin', 'operator', 'viewer']) {
       expect(perms[role]!.filter((p) => p.startsWith('portal:'))).toEqual([]);
     }
-    // El operador gestiona clientes pero no sus cuentas de portal.
     expect(perms.operator).toContain('customer:write');
-    expect(perms.operator).not.toContain('customer:portal:manage');
     expect(perms.viewer).toContain('customer:read');
     expect(perms.viewer).not.toContain('customer:write');
   });
@@ -101,6 +99,15 @@ describe('[int] Idempotencia del seed', () => {
     expect(perms.admin).toContain('pricing:no-invoice:read');
     expect(perms.operator).not.toContain('pricing:no-invoice:read');
     expect(perms.viewer).not.toContain('pricing:no-invoice:read');
+  });
+
+  it('habilitar el catálogo en la tienda es solo del admin (F25·4)', async () => {
+    const perms = await permissionsByRole();
+    expect(perms.admin).toContain('customer:portal:manage');
+    // El operador edita clientes, pero no les abre ni les cierra el catálogo.
+    expect(perms.operator).toContain('customer:write');
+    expect(perms.operator).not.toContain('customer:portal:manage');
+    expect(perms.viewer).not.toContain('customer:portal:manage');
   });
 
   it('no les saca a los roles de sistema lo que un admin les volvió a dar (F25·1)', async () => {

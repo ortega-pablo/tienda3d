@@ -1,10 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { CustomerSource, CustomerSuspensionReason, CustomerType, Prisma } from '@prisma/client';
+import { STORE_CATALOG_PERMISSION } from '@/common/decorators/permissions.decorator';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
 import { visibleQuotes } from '../pricing/no-invoice';
@@ -376,11 +378,28 @@ export interface CustomerProductInput {
   notes?: string | null;
 }
 
+/**
+ * Abrir o cerrar el catálogo de un cliente en la tienda (`hasPortalAccess`)
+ * pide "Habilitar el catálogo en la tienda" (F25·4, D28). Mandar el valor que
+ * ya tiene no es un cambio: la ficha manda todos sus campos al guardar.
+ */
+function assertCanChangeStoreCatalog(
+  current: boolean,
+  requested: boolean | undefined,
+  storeCatalog: boolean,
+) {
+  if (storeCatalog || requested === undefined || requested === current) return;
+  throw new ForbiddenException(`Permiso requerido: ${STORE_CATALOG_PERMISSION}`);
+}
+
 @Injectable()
 export class CustomersWriteService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(input: CustomerInput): Promise<{ id: string }> {
+  /** `storeCatalog`: si quien pide tiene "Habilitar el catálogo en la tienda". */
+  async create(input: CustomerInput, storeCatalog: boolean): Promise<{ id: string }> {
+    // Un cliente nuevo nace sin catálogo en la tienda.
+    assertCanChangeStoreCatalog(false, input.hasPortalAccess, storeCatalog);
     if (input.email) {
       const exists = await this.prisma.customer.findUnique({ where: { email: input.email } });
       if (exists) throw new ConflictException('Ya existe un cliente con ese email');
@@ -408,9 +427,15 @@ export class CustomersWriteService {
     return { id: created.id };
   }
 
-  async update(id: string, input: Partial<CustomerInput>): Promise<{ id: string }> {
+  /** `storeCatalog`: si quien pide tiene "Habilitar el catálogo en la tienda". */
+  async update(
+    id: string,
+    input: Partial<CustomerInput>,
+    storeCatalog: boolean,
+  ): Promise<{ id: string }> {
     const existing = await this.prisma.customer.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Cliente inexistente');
+    assertCanChangeStoreCatalog(existing.hasPortalAccess, input.hasPortalAccess, storeCatalog);
 
     if (input.email && input.email !== existing.email) {
       const conflict = await this.prisma.customer.findFirst({
