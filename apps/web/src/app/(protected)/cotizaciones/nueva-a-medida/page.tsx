@@ -87,8 +87,9 @@ export default async function NewRapidQuotePage({
         <h1 className="text-3xl font-bold">Cotización a medida</h1>
         <p className="text-muted-foreground">
           Para piezas personalizadas que no están en el catálogo. Cargás material, gramaje, tiempo
-          de impresión y mano de obra de cada componente para obtener un precio. Cotiza con factura
-          (Venta Directa)
+          de impresión y mano de obra de cada componente para obtener un precio. Un servicio, como
+          un diseño o una reparación, se cotiza sin componentes, con insumos o tiempo de diseño.
+          Cotiza con factura (Venta Directa)
           {efectivo ? <>; tildá &ldquo;Operación sin factura&rdquo; para Efectivo.</> : '.'}
         </p>
         {fromRequest && (

@@ -120,6 +120,10 @@ export interface RapidQuoteInitialState {
 /** Id estable del grupo default — siempre existe al arrancar el form. */
 const DEFAULT_GROUP_ID = 'g1';
 
+/** Fila de pieza sin gramos ni minutos: no es una pieza impresa (F27·1). */
+const isBlankPiece = (p: PieceDraft) =>
+  Number(p.grams || '0') <= 0 && Number(p.printMinutes || '0') <= 0;
+
 interface Preview {
   unitCost: number;
   unitPrice: number;
@@ -450,6 +454,10 @@ export function RapidQuoteForm({
    * - El `designMinutes` global se asigna **solo al primer item con
    *   contenido**. Los demás llevan 0 — diseño es trabajo único del
    *   proyecto, no se facturará N veces.
+   * - Un servicio se cotiza sin piezas (F27·1, D34): en la cotización a
+   *   medida, una fila de pieza sin gramos ni minutos no se manda, y si
+   *   ningún grupo tiene piezas ni insumos pero hay diseño, el primer grupo
+   *   sale solo con el cargo de diseño.
    * - En modo single-group (default), el comportamiento es idéntico a
    *   la implementación anterior: 1 item con `description` del form.
    * - En multi-group, cada item usa el `name` del grupo como descripción.
@@ -460,6 +468,7 @@ export function RapidQuoteForm({
     const orphanPieces: PieceDraft[] = [];
     for (const p of pieces) {
       if (!p.filamentId) continue;
+      if (!isKeychain && isBlankPiece(p)) continue;
       if (groupIds.has(p.groupId)) {
         const arr = piecesByGroup.get(p.groupId) ?? [];
         arr.push(p);
@@ -525,23 +534,25 @@ export function RapidQuoteForm({
     const items: AdhocItemPayload[] = [];
     let designAssigned = false;
 
+    // En single-group (1 grupo, ningún ítem huérfano) usamos la
+    // `description` del form para preservar el flujo histórico. En
+    // multi-group cada item lleva el nombre de su grupo.
+    const isSingleGroup =
+      groups.length === 1 && orphanPieces.length === 0 && orphanMaterials.length === 0;
+    const descFor = (g: GroupDraft) =>
+      isSingleGroup
+        ? description || (isKeychain ? 'Llavero personalizado' : 'Pieza a medida')
+        : g.name || `Grupo`;
+
     for (const g of groups) {
       const gPieces = piecesByGroup.get(g.id) ?? [];
       const gMaterials = materialsByGroup.get(g.id) ?? [];
       if (gPieces.length === 0 && gMaterials.length === 0) continue;
       const designForThis = designAssigned ? 0 : designTotal;
       designAssigned = true;
-      // En single-group (1 grupo, ningún ítem huérfano) usamos la
-      // `description` del form para preservar el flujo histórico. En
-      // multi-group cada item lleva el nombre de su grupo.
-      const isSingleGroup =
-        groups.length === 1 && orphanPieces.length === 0 && orphanMaterials.length === 0;
-      const desc = isSingleGroup
-        ? description || (isKeychain ? 'Llavero personalizado' : 'Pieza a medida')
-        : g.name || `Grupo`;
       items.push(
         buildOne(
-          desc,
+          descFor(g),
           Number(g.quantity || '1'),
           gPieces,
           gMaterials,
@@ -554,8 +565,25 @@ export function RapidQuoteForm({
 
     if (orphanPieces.length > 0 || orphanMaterials.length > 0) {
       const designForThis = designAssigned ? 0 : designTotal;
+      designAssigned = true;
       items.push(
         buildOne('Grupo Adicional', 1, orphanPieces, orphanMaterials, '0', '0', designForThis),
+      );
+    }
+
+    // Solo diseño (F27·1): un diseño se cotiza sin inventar una pieza impresa.
+    if (!isKeychain && !designAssigned && designTotal > 0) {
+      const g = groups[0]!;
+      items.push(
+        buildOne(
+          descFor(g),
+          Number(g.quantity || '1'),
+          [],
+          [],
+          g.assemblyMinutes,
+          g.managementMinutes,
+          designTotal,
+        ),
       );
     }
 
@@ -571,7 +599,9 @@ export function RapidQuoteForm({
       if (items.length === 0) {
         setPreview('error');
         if (isKeychain) setMatrix(null);
-        toast.error('Cargá al menos una pieza o un insumo para calcular el precio.');
+        toast.error(
+          'Cargá al menos una pieza, un insumo o tiempo de diseño para calcular el precio.',
+        );
         return;
       }
       // Multi-grupo: hacemos N llamadas en paralelo. Guardamos el
@@ -643,7 +673,7 @@ export function RapidQuoteForm({
     try {
       const items = buildItems();
       if (items.length === 0) {
-        toast.error('Necesitás al menos una pieza o un insumo para cotizar.');
+        toast.error('Necesitás al menos una pieza, un insumo o tiempo de diseño para cotizar.');
         setSaving(false);
         return;
       }
@@ -766,7 +796,8 @@ export function RapidQuoteForm({
         </div>
       )}
       <div className="flex items-end justify-end sm:col-span-1">
-        {pieces.length > 1 && (
+        {/* A medida se puede quedar sin piezas (F27·1); el llavero conserva al menos una. */}
+        {(!isKeychain || pieces.length > 1) && (
           <Button
             variant="ghost"
             size="sm"
@@ -791,7 +822,10 @@ export function RapidQuoteForm({
   //  - Cada grupo debe tener un nombre no vacío.
   //  - Cada grupo debe tener una cantidad válida (entero positivo).
   //  - Al menos un grupo (incluyendo el grupo adicional) debe tener
-  //    contenido (pieza con filamento o insumo).
+  //    contenido (pieza con filamento o insumo), o haber tiempo de diseño:
+  //    un servicio se cotiza sin piezas (F27·1, D34) y, si no hay nada más,
+  //    el diseño sale en el primer grupo.
+  const hasDesign = !isKeychain && Number(designMinutes || '0') > 0;
   const groupIds = new Set(groups.map((g) => g.id));
   const groupHasContent = (gid: string) =>
     pieces.some((p) => p.groupId === gid && p.filamentId && Number(p.grams || '0') > 0) ||
@@ -799,13 +833,16 @@ export function RapidQuoteForm({
   const orphanHasContent =
     pieces.some((p) => !groupIds.has(p.groupId) && p.filamentId && Number(p.grams || '0') > 0) ||
     materials.some((m) => !groupIds.has(m.groupId) && m.materialId);
+  const groupIsComplete = (g: GroupDraft) =>
+    g.name.trim().length > 0 && Number(g.quantity || '0') > 0;
   const groupsValid = hasMultipleGroups
-    ? groups.every((g) => {
-        if (!groupHasContent(g.id)) return true; // grupos vacíos se filtran al guardar
-        return g.name.trim().length > 0 && Number(g.quantity || '0') > 0;
-      }) &&
-      (groups.some((g) => groupHasContent(g.id)) || orphanHasContent)
-    : pieces.some((p) => p.filamentId && Number(p.grams || '0') > 0);
+    ? groups.every((g) => !groupHasContent(g.id) || groupIsComplete(g)) && // los vacíos se filtran
+      (groups.some((g) => groupHasContent(g.id)) ||
+        orphanHasContent ||
+        (hasDesign && groupIsComplete(firstGroup)))
+    : pieces.some((p) => p.filamentId && Number(p.grams || '0') > 0) ||
+      materials.some((m) => m.materialId) ||
+      hasDesign;
 
   // Llavero personalizado (F24·1): el lote se arma en tandas completas y sueltos. Las
   // piezas individuales son obligatorias (dan el precio de los sueltos) y las de la
@@ -962,8 +999,10 @@ export function RapidQuoteForm({
                 </CardTitle>
                 <CardDescription>
                   {hasMultipleGroups
-                    ? 'Cada grupo se cotiza como un item separado en la cotización.'
-                    : 'Una pieza con uno o varios componentes impresos. Para servicios, dejá las piezas vacías y completá solo los minutos de mano de obra.'}
+                    ? 'Cada grupo se cotiza como un item separado en la cotización. Un grupo puede no tener componentes impresos si tiene insumos.'
+                    : isKeychain
+                      ? 'Una pieza con uno o varios componentes impresos.'
+                      : 'Una pieza con uno o varios componentes impresos. Para un servicio, como un diseño o una reparación, no hacen falta componentes: alcanza con insumos o tiempo de diseño.'}
                 </CardDescription>
               </div>
               {!isKeychain && (
@@ -1142,6 +1181,9 @@ export function RapidQuoteForm({
                     <Plus className="h-3 w-3" /> Componente
                   </Button>
                 </div>
+                {pieces.length === 0 && (
+                  <p className="text-xs text-muted-foreground">Sin componentes impresos.</p>
+                )}
                 {pieces.map((p, idx) => pieceRow(p, idx))}
               </div>
             )}
