@@ -24,3 +24,13 @@ export const MARGINS_PERMISSION = 'pricing:margins:read';
  * entera: los controllers lo miran. De entrada lo tiene solo el admin.
  */
 export const NO_INVOICE_PERMISSION = 'pricing:no-invoice:read';
+
+/**
+ * "Habilitar el catálogo en la tienda" (F25·4, D28): abrirle o cerrarle a un
+ * cliente su catálogo con precios en la tienda, la casilla "Catálogo en la
+ * tienda" de su ficha (`hasPortalAccess`). Es el permiso del portal viejo, con
+ * su clave de entonces. Crear o editar un cliente sigue pidiendo
+ * `customer:write`; este se mira solo si el pedido cambia la casilla. De entrada
+ * lo tiene solo el admin.
+ */
+export const STORE_CATALOG_PERMISSION = 'customer:portal:manage';
