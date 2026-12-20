@@ -11,6 +11,17 @@ interface ReportLink {
   permission?: string;
 }
 
+const STOCK_SNAPSHOT: ReportLink = {
+  title: 'Stock actual',
+  description:
+    'Snapshot de cada insumo activo con stock, mínimo, desperdicio %, proveedor vigente, precio y valor en stock.',
+  icon: Boxes,
+  href: '/api/reports/stock-snapshot.csv',
+  permission: 'stock:read',
+};
+const STOCK_SNAPSHOT_WITHOUT_COST =
+  'Snapshot de cada insumo activo con stock, mínimo, desperdicio % y proveedor vigente.';
+
 const REPORTS: ReportLink[] = [
   {
     title: 'Cotizaciones',
@@ -20,18 +31,10 @@ const REPORTS: ReportLink[] = [
     href: '/api/reports/quotes.csv',
     permission: 'quote:export',
   },
-  {
-    title: 'Stock actual',
-    description:
-      'Snapshot de cada insumo activo con stock, mínimo, desperdicio %, proveedor vigente, precio y valor en stock.',
-    icon: Boxes,
-    href: '/api/reports/stock-snapshot.csv',
-    permission: 'stock:read',
-  },
+  STOCK_SNAPSHOT,
   {
     title: 'Movimientos de stock',
-    description:
-      'Histórico de ingresos, consumos por producción, ajustes manuales y desperdicios.',
+    description: 'Histórico de ingresos, consumos por producción, ajustes manuales y desperdicios.',
     icon: History,
     href: '/api/reports/stock-movements.csv',
     permission: 'stock:read',
@@ -40,6 +43,13 @@ const REPORTS: ReportLink[] = [
 
 export default async function ReportsPage() {
   const user = await requirePermission('quote:read');
+  // El precio y el valor en stock del CSV piden "Ver costos y márgenes" (F25·8):
+  // sin él, la API no manda esas columnas.
+  const reports = user.permissions.includes('pricing:margins:read')
+    ? REPORTS
+    : REPORTS.map((r) =>
+        r.href === STOCK_SNAPSHOT.href ? { ...r, description: STOCK_SNAPSHOT_WITHOUT_COST } : r,
+      );
 
   return (
     <div className="space-y-6">
@@ -51,8 +61,9 @@ export default async function ReportsPage() {
       </header>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {REPORTS.filter((r) => !r.permission || user.permissions.includes(r.permission)).map(
-          (r) => {
+        {reports
+          .filter((r) => !r.permission || user.permissions.includes(r.permission))
+          .map((r) => {
             const Icon = r.icon;
             return (
               <Card key={r.href}>
@@ -73,8 +84,7 @@ export default async function ReportsPage() {
                 </CardContent>
               </Card>
             );
-          },
-        )}
+          })}
       </div>
 
       <Card>
@@ -85,7 +95,11 @@ export default async function ReportsPage() {
           </CardTitle>
           <CardDescription>
             Para visualizar métricas del mes (cotizaciones, producciones, stock, top productos),
-            mirá el <a href="/dashboard" className="text-primary hover:underline">Panel principal</a>.
+            mirá el{' '}
+            <a href="/dashboard" className="text-primary hover:underline">
+              Panel principal
+            </a>
+            .
           </CardDescription>
         </CardHeader>
       </Card>

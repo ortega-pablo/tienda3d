@@ -16,6 +16,7 @@ import type {
   WebOrderSelectionDto,
   WebOrderSummaryDto,
   WebOrderTransferConfirmInput,
+  WebOrderWithdrawalResolveInput,
 } from '@tienda3d/shared';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { startOfDayInArgentina, yearInArgentina } from '@/common/utils/date';
@@ -539,29 +540,45 @@ export class WebOrdersService {
    */
   /**
    * El taller cierra un arrepentimiento que no terminó en cancelación ni en reembolso
-   * por el panel (F23·3): la plata se devolvió a mano o el cliente cambió de idea.
+   * por el panel (F23·3): la plata se devolvió a mano o el cliente cambió de idea. El
+   * cierre le llega al sitio, que le avisa al cliente con la nota, si la hay (F28·6, D38).
    */
   async resolveWithdrawal(
     id: string,
-    input: WebOrderCancelInput,
+    input: WebOrderWithdrawalResolveInput,
     actorId: string,
   ): Promise<WebOrderDetailDto> {
     const order = await this.load(id);
     if (!withdrawalOpen(order)) {
       throw new UnprocessableEntityException('Este pedido no tiene un arrepentimiento abierto.');
     }
+    const note = input.note || null;
+    const resolvedAt = new Date();
     await this.prisma.$transaction(async (tx) => {
-      await tx.webOrder.update({
-        where: { id },
-        data: { withdrawalResolvedAt: new Date() },
+      // Una sola vez: dos pestañas no le mandan dos avisos al cliente.
+      const claimed = await tx.webOrder.updateMany({
+        where: { id, withdrawalResolvedAt: null },
+        data: { withdrawalResolvedAt: resolvedAt },
       });
+      if (claimed.count === 0) {
+        throw new ConflictException('El pedido cambió mientras tanto. Recargá la página.');
+      }
       await tx.webOrderEvent.create({
         data: {
           webOrderId: id,
           kind: 'withdrawal',
-          message: `Arrepentimiento cerrado: ${input.reason}`,
+          message:
+            `Arrepentimiento cerrado: ${input.reason}` +
+            (note ? ` · Nota para el cliente: ${note}` : ''),
           actorId,
         },
+      });
+      // Cómo se resolvió es interno: al cliente le llega solo la nota.
+      await this.outbox.enqueue(tx, 'order.withdrawal_resolved', {
+        externalId: order.externalId,
+        code: order.code,
+        note,
+        resolvedAt: resolvedAt.toISOString(),
       });
     });
     await this.audit.record({
@@ -569,7 +586,7 @@ export class WebOrdersService {
       entity: 'WebOrder',
       entityId: id,
       action: 'withdrawal-resolved',
-      after: { reason: input.reason },
+      after: { reason: input.reason, note },
     });
     return this.get(id);
   }

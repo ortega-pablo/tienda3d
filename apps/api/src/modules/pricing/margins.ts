@@ -1,3 +1,5 @@
+import { ForbiddenException } from '@nestjs/common';
+import { MARGINS_PERMISSION } from '@/common/decorators/permissions.decorator';
 import type { ChannelPriceBlock, ProductPricesResponse } from './pricing.service';
 import type { PriceLine } from './pricing.types';
 
@@ -25,6 +27,8 @@ export interface ChannelPriceBlockWithoutMargins extends Omit<ChannelPriceBlock,
 export interface ProductPricesWithoutMargins {
   productId: string;
   productName: string;
+  /** Los avisos del costeo ("no tiene precio vigente"), que no traen montos (F25·8). */
+  costWarnings: string[];
   channels: ChannelPriceBlockWithoutMargins[];
 }
 
@@ -54,6 +58,7 @@ export function pricesWithoutMargins(prices: ProductPricesResponse): ProductPric
   return {
     productId: prices.productId,
     productName: prices.productName,
+    costWarnings: prices.costWarnings,
     channels: prices.channels.map((c) => ({
       channelId: c.channelId,
       channelName: c.channelName,
@@ -74,4 +79,23 @@ export function pricesWithoutMargins(prices: ProductPricesResponse): ProductPric
       })),
     })),
   };
+}
+
+/**
+ * Rechaza con 403 un pedido que trae alguno de los valores que carga solo quien
+ * tiene "Ver costos y márgenes" (F25·8, D26): los markups y los costos de la
+ * configuración, de un cliente especial y de los insumos. Basta con que el
+ * campo venga, aunque traiga el valor que ya tiene: si mandar el mismo valor
+ * pasara, probar valores hasta que no dé 403 dejaría adivinarlo.
+ */
+export function assertCanChangeMargins(
+  body: object,
+  keys: readonly string[],
+  canSeeMargins: boolean,
+): void {
+  if (canSeeMargins) return;
+  const values = body as Record<string, unknown>;
+  if (keys.some((key) => values[key] !== undefined)) {
+    throw new ForbiddenException(`Permiso requerido: ${MARGINS_PERMISSION}`);
+  }
 }

@@ -18,6 +18,18 @@ export interface StockMovementDto {
   createdAt: Date;
 }
 
+/**
+ * Un movimiento de stock sin su costo unitario, para quien no tiene "Ver
+ * costos y márgenes" (F25·8, D26): la cantidad, el origen y quién lo hizo los
+ * sigue viendo.
+ */
+export function movementWithoutCost(
+  movement: StockMovementDto,
+): Omit<StockMovementDto, 'unitCost'> {
+  const { unitCost: _cost, ...rest } = movement;
+  return rest;
+}
+
 @Injectable()
 export class StockMovementsService {
   constructor(private readonly prisma: PrismaService) {}

@@ -13,6 +13,18 @@ export interface KeychainScaleTierDto {
 }
 
 /**
+ * Una escala sin su markup, para quien no tiene "Ver costos y márgenes" (F25·8,
+ * D26): ve los tramos (el cotizador de llaveros los usa para mostrar la escala
+ * que aplica), no el markup de cada uno.
+ */
+export function keychainTierWithoutMargins(
+  tier: KeychainScaleTierDto,
+): Omit<KeychainScaleTierDto, 'markupPct'> {
+  const { markupPct: _markup, ...rest } = tier;
+  return rest;
+}
+
+/**
  * Grilla GLOBAL de escalas de markup de los llaveros personalizados. Estructura
  * fija de 5 filas CONTIGUAS (1-4 / 5-24 / 25-49 / 50-99 / 100+): cubren cualquier
  * cantidad entera ≥ 1 sin huecos.

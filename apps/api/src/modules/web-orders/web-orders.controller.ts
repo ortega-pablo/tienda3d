@@ -8,6 +8,7 @@ import {
   webOrderProductionSchema,
   webOrderRefundSchema,
   webOrderTransferConfirmSchema,
+  webOrderWithdrawalResolveSchema,
   type WebOrderAttentionDto,
   type WebOrderCancelInput,
   type WebOrderCashConfirmInput,
@@ -17,6 +18,7 @@ import {
   type WebOrderProductionInput,
   type WebOrderRefundInput,
   type WebOrderTransferConfirmInput,
+  type WebOrderWithdrawalResolveInput,
 } from '@tienda3d/shared';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { Permissions } from '@/common/decorators/permissions.decorator';
@@ -103,7 +105,7 @@ export class WebOrdersController {
   @Post(':id/withdrawal/resolve')
   resolveWithdrawal(
     @Param('id') id: string,
-    @Body(ZodValidation(webOrderCancelSchema)) body: WebOrderCancelInput,
+    @Body(ZodValidation(webOrderWithdrawalResolveSchema)) body: WebOrderWithdrawalResolveInput,
     @CurrentUser() user: AccessPayload,
   ) {
     return this.orders.resolveWithdrawal(id, body, user.sub);

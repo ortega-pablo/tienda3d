@@ -12,6 +12,8 @@ import type {
 export type {
   AdhocItemPayload,
   QuoteItemDto,
+  QuoteItemKeychainLot,
+  QuoteItemPreviewDto,
   QuoteItemPricingBreakdown,
   QuoteItemPricingContext,
 } from '@tienda3d/shared';

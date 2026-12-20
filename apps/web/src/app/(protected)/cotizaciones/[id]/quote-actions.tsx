@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Copy, Download, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
+import { formatDate } from '@/lib/format';
 import { handleApiError } from '@/lib/handle-error';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -69,11 +70,17 @@ export function QuoteActions({ quote }: { quote: QuoteDto }) {
   const setStatus = async (status: QuoteDto['status'], note?: string) => {
     setPending(true);
     try {
-      await api(`/quotes/${quote.id}/status`, {
+      const updated = await api<QuoteDto>(`/quotes/${quote.id}/status`, {
         method: 'PATCH',
         body: note ? { status, rejectionNote: note } : { status },
       });
-      toast.success(STATUS_TOAST[status]);
+      // Enviada con la validez cumplida, sale recalculada y con validez nueva (F27·7).
+      const repriced = status === 'SENT' && updated.validUntil !== quote.validUntil;
+      toast.success(
+        repriced
+          ? `Cotización enviada con los precios de hoy: vale hasta el ${formatDate(updated.validUntil)}.`
+          : STATUS_TOAST[status],
+      );
       setRejecting(false);
       setRejectionNote('');
       router.refresh();
