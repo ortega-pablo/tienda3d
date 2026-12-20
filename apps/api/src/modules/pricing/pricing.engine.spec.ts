@@ -105,7 +105,12 @@ describe('PricingEngine — Logic C v3', () => {
     it('cambiar otherMaterialsWithReplenishment no afecta profit, sólo el precio', () => {
       const c = make({ name: 'Directa', slug: 'directa', kind: 'DIRECT_SALE' });
       const r1 = engine.price(cost, c, product, globals);
-      const r2 = engine.price({ ...cost, otherMaterialsWithReplenishment: 50_000 }, c, product, globals);
+      const r2 = engine.price(
+        { ...cost, otherMaterialsWithReplenishment: 50_000 },
+        c,
+        product,
+        globals,
+      );
       expect(r1.profit).toBeCloseTo(r2.profit, 4);
       expect(r2.netPrice).toBeGreaterThan(r1.netPrice);
     });
@@ -214,6 +219,47 @@ describe('PricingEngine — Logic C v3', () => {
       const r = engine.price(cost, c, product, globals);
       const expected = (6_000 / (18_000 / 0.895)) * 100;
       expect(r.effectiveMarginPct).toBeCloseTo(expected, 1);
+    });
+  });
+
+  describe('Categoría sin markup para el canal (F27·11)', () => {
+    const directa = make({ name: 'Venta Directa', slug: 'directa', kind: 'DIRECT_SALE' });
+    const sinMarkup: ProductPricingInputs = { targetMarkupPct: 0, categoryWithoutMarkup: 'Mates' };
+    const aviso =
+      'La categoría Mates no tiene markup para el canal Venta Directa: el precio sale sin ganancia. Cargalo en Catálogo → Categorías.';
+
+    it('sin escala ni markup del cliente, sale sin ganancia y lo avisa sin montos', () => {
+      const r = engine.price(cost, directa, sinMarkup, globals);
+      expect(r.markupPct).toBe(0);
+      expect(r.profit).toBe(0);
+      // Sin ganancia: fabricación + otros insumos, con la comisión y el régimen.
+      expect(r.netPrice).toBeCloseTo(12_000 / 0.895, 1);
+      expect(r.warnings).toEqual([aviso]);
+    });
+
+    it('una escala del canal pone el markup y no avisa', () => {
+      const r = engine.price(cost, directa, sinMarkup, globals, { markupPct: 50 });
+      expect(r.markupPct).toBe(50);
+      expect(r.warnings).toEqual([]);
+    });
+
+    it('el markup propio del cliente especial lo pisa y no avisa', () => {
+      const r = engine.price(cost, directa, sinMarkup, globals, {}, { customMarkupPct: 40 });
+      expect(r.profit).toBeCloseTo(4_000, 4);
+      expect(r.warnings).toEqual([]);
+    });
+
+    it('una categoría con markup no avisa', () => {
+      expect(engine.price(cost, directa, product, globals).warnings).toEqual([]);
+    });
+
+    it('el aviso sigue aunque al canal le falte la comisión', () => {
+      const meli = make({ name: 'MercadoLibre', slug: 'meli', kind: 'MARKETPLACE' });
+      const r = engine.price(cost, meli, sinMarkup, globals);
+      expect(r.missingCommission).toBe(true);
+      expect(r.warnings).toContain(
+        'La categoría Mates no tiene markup para el canal MercadoLibre: el precio sale sin ganancia. Cargalo en Catálogo → Categorías.',
+      );
     });
   });
 
@@ -363,7 +409,16 @@ describe('PricingEngine — Logic C v3', () => {
 });
 
 /** Helper: dos PriceLine son equivalentes en sus campos numéricos clave. */
-function sinProfileEqual(a: { profit: number; netPrice: number; finalPrice: number; commissionPct: number; taxBurdenPct: number }, b: typeof a) {
+function sinProfileEqual(
+  a: {
+    profit: number;
+    netPrice: number;
+    finalPrice: number;
+    commissionPct: number;
+    taxBurdenPct: number;
+  },
+  b: typeof a,
+) {
   return (
     Math.abs(a.profit - b.profit) < 0.001 &&
     Math.abs(a.netPrice - b.netPrice) < 0.001 &&
