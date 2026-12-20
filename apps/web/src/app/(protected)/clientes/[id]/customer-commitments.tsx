@@ -211,11 +211,14 @@ export function CustomerCommitments({
 
         {customer.categoryCommitments.map((c) => {
           const isEditing = editingId === c.id;
+          // La suspensión es del trato mayorista: la de un cliente que dejó de
+          // serlo no vale (F27·6).
+          const suspended = isWholesale && c.isWholesaleSuspended;
           return (
             <div
               key={c.id}
               className={`rounded-md border p-3 ${
-                c.isWholesaleSuspended ? 'border-destructive/40 bg-destructive/5' : ''
+                suspended ? 'border-destructive/40 bg-destructive/5' : ''
               }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
