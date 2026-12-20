@@ -106,6 +106,24 @@ export class StorefrontIntegrationController {
   }
 
   /**
+   * El PDF de la cotización de una solicitud de personalización (F28·5, D37). El
+   * sitio lo pide con la cuenta de la sesión: 404 si la solicitud no es de esa
+   * cuenta o su cotización no se envió.
+   */
+  @IntegrationScopes('quote-requests:read')
+  @Get('customers/:externalId/quote-requests/:requestId/quote.pdf')
+  async quoteRequestPdf(
+    @Param('externalId') externalId: string,
+    @Param('requestId') requestId: string,
+    @Res() res: Response,
+  ) {
+    const { buffer, filename } = await this.quoteRequests.quotePdf(externalId, requestId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(buffer);
+  }
+
+  /**
    * Un pedido B2B (F21·3, D18): entra como cotización enviada, con los precios
    * del sistema. Idempotente por `externalId`; 422 con el motivo en `details`.
    */

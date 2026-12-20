@@ -92,8 +92,20 @@ export function QuoteActions({ quote }: { quote: QuoteDto }) {
   };
 
   // Rechazar un pedido de la tienda pide el motivo, que le llega al cliente (F28·10, D42).
-  const choose = (status: QuoteDto['status']) =>
-    status === 'REJECTED' && quote.fromStore ? setRejecting(true) : setStatus(status);
+  // Enviar la de una solicitud de personalización se la manda al cliente (F28·5, D37).
+  const choose = async (status: QuoteDto['status']) => {
+    if (status === 'REJECTED' && quote.fromStore) return setRejecting(true);
+    if (status === 'SENT' && quote.webQuoteRequestId) {
+      const ok = await confirm({
+        title: '¿Enviarle la cotización al cliente?',
+        description:
+          'Viene de una solicitud de la tienda: le llega un mail con el total, la validez y el PDF, y la ve en Mis solicitudes.',
+        confirmLabel: 'Enviar',
+      });
+      if (!ok) return;
+    }
+    return setStatus(status);
+  };
 
   const remove = async () => {
     const ok = await confirm({

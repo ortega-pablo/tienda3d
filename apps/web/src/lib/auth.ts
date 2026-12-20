@@ -9,7 +9,12 @@ export interface AuthenticatedUser {
   name: string;
   role: string;
   permissions: string[];
+  /** Tiene una contraseña temporal: la API solo le deja cambiarla (F26·1). */
+  mustChangePassword: boolean;
 }
+
+/** Donde se cambia una contraseña temporal, fuera del panel (F26·1). */
+export const FORCED_PASSWORD_CHANGE_PATH = '/cambiar-contrasena';
 
 /**
  * `cache()` deduplicates the call within a single React render pass: layout +
@@ -26,9 +31,14 @@ export const getCurrentUser = cache(async (): Promise<AuthenticatedUser | null> 
   }
 });
 
+/**
+ * El usuario de una pantalla del panel. Con una contraseña temporal lo lleva
+ * directo a cambiarla: hasta entonces la API no le deja hacer otra cosa.
+ */
 export async function requireUser(): Promise<AuthenticatedUser> {
   const user = await getCurrentUser();
   if (!user) redirect('/login');
+  if (user.mustChangePassword) redirect(FORCED_PASSWORD_CHANGE_PATH);
   return user;
 }
 
