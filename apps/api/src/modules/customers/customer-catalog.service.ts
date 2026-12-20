@@ -75,6 +75,23 @@ export function withoutMargins(catalog: CustomerCatalog): CustomerCatalogWithout
   };
 }
 
+/** De qué canal salen los precios del catálogo. */
+export interface CatalogPriceOptions {
+  /**
+   * Si se pueden usar los precios del canal sin factura cuando el producto no
+   * tiene Venta Directa. En el panel, solo con "Ver precios sin factura"
+   * (F25·3, D27); sin él, ese producto queda sin precio.
+   */
+  noInvoice: boolean;
+  /**
+   * Si un producto sin Venta Directa cae al primer canal con precio. El panel,
+   * sí (por defecto). El catálogo que va a la tienda, nunca (F28·12, D46): el
+   * pedido se cotiza en Venta Directa, así que ese producto va sin precio y la
+   * tienda dice "A cotizar".
+   */
+  otherChannels?: boolean;
+}
+
 @Injectable()
 export class CustomerCatalogService {
   constructor(
@@ -86,12 +103,8 @@ export class CustomerCatalogService {
   /**
    * Arma el catálogo completo del cliente con precios calculados para el
    * canal default. Pensado para enviar como PDF antes de tener portal.
-   *
-   * `noInvoice`: si se pueden usar los precios del canal sin factura cuando el
-   * producto no tiene Venta Directa. En el panel, solo con "Ver precios sin
-   * factura" (F25·3, D27); sin él, ese producto queda sin precio.
    */
-  async forCustomer(customerId: string, options: { noInvoice: boolean }): Promise<CustomerCatalog> {
+  async forCustomer(customerId: string, options: CatalogPriceOptions): Promise<CustomerCatalog> {
     const customer = await this.customers.getWithRelations(customerId);
     if (!customer.isActive) {
       throw new ForbiddenException('El cliente está inactivo');
@@ -130,7 +143,9 @@ export class CustomerCatalogService {
 
     // Para cada producto, calculamos sus precios y filtramos al canal Venta
     // Directa. Si el producto no lo tiene habilitado, caemos al primer canal
-    // con precio razonable (típicamente Efectivo).
+    // con precio razonable (típicamente Efectivo), salvo con `otherChannels`
+    // en false (la tienda, F28·12).
+    const otherChannels = options.otherChannels ?? true;
     const products: CatalogProduct[] = [];
     for (const p of eligible) {
       try {
@@ -140,7 +155,9 @@ export class CustomerCatalogService {
           : prices.channels.filter((c) => c.channelKind !== NO_INVOICE_CHANNEL_KIND);
         const candidate =
           channels.find((c) => ventaDirecta && c.channelId === ventaDirecta.id) ??
-          channels.find((c) => !c.needsConfig && (c.base != null || c.tiers.length > 0)) ??
+          (otherChannels
+            ? channels.find((c) => !c.needsConfig && (c.base != null || c.tiers.length > 0))
+            : undefined) ??
           null;
 
         if (!candidate) {

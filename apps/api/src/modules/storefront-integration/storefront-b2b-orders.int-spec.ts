@@ -2,7 +2,14 @@ import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
-import { CustomerType, MaterialType, MaterialUnit, QuoteStatus } from '@prisma/client';
+import {
+  ChannelKind,
+  CustomerType,
+  MaterialType,
+  MaterialUnit,
+  QuoteStatus,
+  TaxMode,
+} from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
@@ -10,6 +17,7 @@ import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { generateIntegrationKey } from '@/common/integration-auth/integration-keys';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
+import { CustomerPricingService } from '@/modules/customers/customer-pricing.service';
 import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 
 /**
@@ -153,6 +161,60 @@ describe('[int] Pedidos B2B de la tienda', () => {
     ).expect(201);
     const quote = await prisma.quote.findUniqueOrThrow({ where: { id: res.body.id } });
     expect(Number(quote.total)).toBeGreaterThan(100);
+    expect(res.body.totalCents).toBe(Math.round(Number(quote.total) * 100));
+  });
+
+  it('un producto sin precio de Venta Directa se puede pedir y se cotiza en Venta Directa (F28·12)', async () => {
+    // En la tienda dice "A cotizar": solo tiene precio en Efectivo.
+    const efectivo = await prisma.channel.create({
+      data: {
+        name: 'Efectivo',
+        slug: 'efectivo',
+        kind: ChannelKind.CASH,
+        taxMode: TaxMode.SIMPLE,
+        commissionPct: 0,
+        unifiedRegimePct: 4,
+      },
+    });
+    const product = await prisma.product.create({
+      data: {
+        name: 'Solo efectivo',
+        sku: 'PTK-TEST-000002',
+        categoryId: fx.categoryId,
+        assemblyMinutes: 6,
+        managementMinutes: 4,
+        marketingMonthly: 0,
+        estimatedUnitsMonth: 1,
+        pieces: {
+          create: [
+            { name: 'Cuerpo', grams: 30, printMinutes: 60, defaultFilamentId: fx.filamentId },
+          ],
+        },
+        channels: { create: [{ channelId: efectivo.id, isEnabled: true }] },
+      },
+      include: { pieces: true },
+    });
+
+    const res = await post(
+      body({
+        items: [{ productId: product.id, quantity: 2, colors: { [product.pieces[0]!.id]: negro } }],
+      }),
+    ).expect(201);
+    const quote = await prisma.quote.findUniqueOrThrow({
+      where: { id: res.body.id },
+      include: { items: true },
+    });
+    expect(quote).toMatchObject({
+      status: QuoteStatus.SENT,
+      channelId: fx.channelId,
+      withInvoice: true,
+    });
+    // El precio lo pone el sistema en Venta Directa, nunca el de Efectivo.
+    const unitPrice = Number(quote.items[0]!.unitPrice);
+    expect(unitPrice).toBeGreaterThan(0);
+    const prices = await app.get(CustomerPricingService).forCustomerProduct(customerId, product.id);
+    const cash = prices.channels.find((c) => c.channelId === efectivo.id)!.base!.finalPrice;
+    expect(unitPrice).not.toBe(cash);
     expect(res.body.totalCents).toBe(Math.round(Number(quote.total) * 100));
   });
 
