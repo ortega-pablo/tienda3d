@@ -3,18 +3,20 @@
 import { ExternalLink } from 'lucide-react';
 import { formatMoney, formatNumber } from '@/lib/format';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { useHasPermission } from '@/components/user-provider';
 
 type ChannelKind = 'DIRECT_SALE' | 'CASH' | 'MARKETPLACE' | 'CUSTOM';
 
+/** El markup, la ganancia y el margen llegan solo con "Ver costos y márgenes" (F25·7). */
 interface PriceLine {
-  markupPct: number;
+  markupPct?: number;
   commissionPct: number;
   taxBurdenPct: number;
   denominator: number;
   netPrice: number;
   finalPrice: number;
-  profit: number;
-  effectiveMarginPct: number;
+  profit?: number;
+  effectiveMarginPct?: number;
   missingCommission: boolean;
   warnings: string[];
 }
@@ -41,6 +43,10 @@ interface ChannelPriceBlock {
   tiers: ChannelTierPrice[];
 }
 
+/**
+ * El costo, la ganancia y el markup llegan solo con "Ver costos y márgenes"
+ * (F25·7); sin el permiso, solo los precios por canal.
+ */
 export interface ProductPricesResponse {
   productId: string;
   productName: string;
@@ -49,11 +55,11 @@ export interface ProductPricesResponse {
   otherMaterialsWithReplenishment?: number;
   totalCost?: number;
   /** Legacy alias (= totalCost). */
-  costWithProvisions: number;
+  costWithProvisions?: number;
   /** Profit por unidad usando el baseMarkupPct de la categoría. Es referencial. */
-  profitPerUnit: number;
+  profitPerUnit?: number;
   /** baseMarkupPct efectivo de la categoría del producto. */
-  targetMarkupPct: number;
+  targetMarkupPct?: number;
   channels: ChannelPriceBlock[];
 }
 
@@ -80,6 +86,8 @@ export function ProductPrices({
   prices: ProductPricesResponse | null;
   categoryId: string;
 }) {
+  // El costo, la ganancia y el markup piden "Ver costos y márgenes" (F25·7).
+  const canSeeMargins = useHasPermission()('pricing:margins:read');
   if (!prices) {
     return (
       <Card>
@@ -97,15 +105,19 @@ export function ProductPrices({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-2">
             <CardTitle>Precios por canal</CardTitle>
-            <CardDescription>
-              Costo total: {formatMoney(prices.totalCost ?? prices.costWithProvisions)}
-              {prices.fabricationPrice != null && (
-                <> · Fabricación: {formatMoney(prices.fabricationPrice)}</>
-              )}{' '}
-              <>· Markup base de la categoría: {formatNumber(prices.targetMarkupPct)}%</>
-            </CardDescription>
+            {canSeeMargins && (
+              <CardDescription>
+                Costo total: {formatMoney(prices.totalCost ?? prices.costWithProvisions ?? 0)}
+                {prices.fabricationPrice != null && (
+                  <> · Fabricación: {formatMoney(prices.fabricationPrice)}</>
+                )}{' '}
+                <>· Markup base de la categoría: {formatNumber(prices.targetMarkupPct ?? 0)}%</>
+              </CardDescription>
+            )}
             <p className="text-xs text-muted-foreground">
-              Las escalas y el markup base vienen de la categoría del producto.{' '}
+              {canSeeMargins
+                ? 'Las escalas y el markup base vienen de la categoría del producto.'
+                : 'Las escalas vienen de la categoría del producto.'}{' '}
               <a
                 href={`/categorias/${categoryId}`}
                 className="inline-flex items-center gap-1 underline"
@@ -128,11 +140,11 @@ export function ProductPrices({
               <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
                 <th className="py-2 pr-4 font-medium">Canal</th>
                 <th className="py-2 pr-4 font-medium">Escala</th>
-                <th className="py-2 pr-4 font-medium">Markup</th>
+                {canSeeMargins && <th className="py-2 pr-4 font-medium">Markup</th>}
                 <th className="py-2 pr-4 font-medium">Comisión</th>
                 <th className="py-2 pr-4 font-medium">Régimen</th>
                 <th className="py-2 pr-4 font-medium">Precio</th>
-                <th className="py-2 pr-4 font-medium">Ganancia / unidad</th>
+                {canSeeMargins && <th className="py-2 pr-4 font-medium">Ganancia / unidad</th>}
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -146,7 +158,10 @@ export function ProductPrices({
                           <span className="font-medium">{c.channelName}</span>
                         </div>
                       </td>
-                      <td colSpan={6} className="py-2 pr-4 text-xs text-destructive">
+                      <td
+                        colSpan={canSeeMargins ? 6 : 4}
+                        className="py-2 pr-4 text-xs text-destructive"
+                      >
                         ⚠{' '}
                         {c.channelKind === 'MARKETPLACE'
                           ? 'Cargá la comisión MELI para este producto desde el editor.'
@@ -163,6 +178,7 @@ export function ProductPrices({
                       channel={c}
                       line={c.base}
                       tierLabel="Base"
+                      margins={canSeeMargins}
                     />,
                   );
                 }
@@ -174,6 +190,7 @@ export function ProductPrices({
                       channel={c}
                       line={t.line}
                       tierLabel={range}
+                      margins={canSeeMargins}
                     />,
                   );
                 }
@@ -191,10 +208,13 @@ function PriceRow({
   channel,
   line,
   tierLabel,
+  margins,
 }: {
   channel: ChannelPriceBlock;
   line: PriceLine;
   tierLabel: string;
+  /** Con "Ver costos y márgenes" (F25·7): las columnas Markup y Ganancia. */
+  margins: boolean;
 }) {
   return (
     <tr>
@@ -208,7 +228,7 @@ function PriceRow({
         </div>
       </td>
       <td className="py-2 pr-4 text-xs">{tierLabel}</td>
-      <td className="py-2 pr-4 font-mono">{formatNumber(line.markupPct)}%</td>
+      {margins && <td className="py-2 pr-4 font-mono">{formatNumber(line.markupPct ?? 0)}%</td>}
       <td className="py-2 pr-4 font-mono">
         {formatNumber(line.commissionPct)}%
         {channel.channelKind === 'DIRECT_SALE' && (
@@ -219,12 +239,14 @@ function PriceRow({
         {formatNumber(line.taxBurdenPct)}%
       </td>
       <td className="py-2 pr-4 font-mono font-semibold">{formatMoney(line.finalPrice)}</td>
-      <td
-        className="py-2 pr-4 font-mono font-semibold text-emerald-700 dark:text-emerald-300"
-        title="Ganancia de bolsillo — profit puro por unidad."
-      >
-        {formatMoney(line.profit)}
-      </td>
+      {margins && (
+        <td
+          className="py-2 pr-4 font-mono font-semibold text-emerald-700 dark:text-emerald-300"
+          title="Ganancia de bolsillo — profit puro por unidad."
+        >
+          {formatMoney(line.profit ?? 0)}
+        </td>
+      )}
     </tr>
   );
 }

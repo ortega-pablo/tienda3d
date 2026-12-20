@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import type { QuoteItemInputDto } from '@tienda3d/shared';
 import { PricingWarnings } from '@/components/pricing-warnings';
+import { useHasPermission } from '@/components/user-provider';
 import { handleApiError } from '@/lib/handle-error';
 import { formatMoney } from '@/lib/format';
 import { Button } from '@/components/ui/button';
@@ -129,9 +130,10 @@ const hasLaborMinutes = (g: GroupDraft) =>
   Number(g.assemblyMinutes || '0') > 0 || Number(g.managementMinutes || '0') > 0;
 
 interface Preview {
-  unitCost: number;
+  /** El costo y la ganancia llegan solo con "Ver costos y márgenes" (F25·7). */
+  unitCost?: number;
   unitPrice: number;
-  unitProfit: number;
+  unitProfit?: number;
   lineTotal: number;
   designSurcharge: number;
   /** Avisos del motor: filamento sin precio, comisión faltante, etc. */
@@ -146,6 +148,10 @@ interface Preview {
     individualPrice: number;
   };
 }
+
+/** Suma dos valores que pueden no llegar (sin "Ver costos y márgenes", F25·7). */
+const addKnown = (a: number | undefined, b: number | undefined) =>
+  a == null || b == null ? undefined : a + b;
 
 /**
  * Una fila del preview multi-grupo. Hay una por cada item ADHOC que
@@ -184,7 +190,8 @@ interface KeychainMatrix {
     tierLabel: string;
     minQty: number;
     maxQty: number | null;
-    markupPct: number;
+    /** Solo con "Ver costos y márgenes" (F25·7). */
+    markupPct?: number;
     batchPrice: number | null;
   }>;
 }
@@ -251,6 +258,8 @@ export function RapidQuoteForm({
   fromRequest?: QuoteFromRequest;
 }) {
   const router = useRouter();
+  // El costo, la ganancia y el markup piden "Ver costos y márgenes" (F25·7).
+  const canSeeMargins = useHasPermission()('pricing:margins:read');
   const [customerId, setCustomerId] = useState(
     initialState?.customerId ?? fromRequest?.customerId ?? '',
   );
@@ -628,9 +637,9 @@ export function RapidQuoteForm({
       );
       const summed = results.reduce<Preview>(
         (acc, r) => ({
-          unitCost: acc.unitCost + r.unitCost,
+          unitCost: addKnown(acc.unitCost, r.unitCost),
           unitPrice: acc.unitPrice + r.unitPrice,
-          unitProfit: acc.unitProfit + r.unitProfit,
+          unitProfit: addKnown(acc.unitProfit, r.unitProfit),
           lineTotal: acc.lineTotal + r.lineTotal,
           designSurcharge: acc.designSurcharge + r.designSurcharge,
         }),
@@ -1124,7 +1133,7 @@ export function RapidQuoteForm({
                     : `${activeKeychainTier.minQty}-${activeKeychainTier.maxQty}`}
                 </span>
                 <span className="text-muted-foreground">
-                  Markup {activeKeychainTier.markupPct}% ·{' '}
+                  {canSeeMargins && <>Markup {activeKeychainTier.markupPct}% · </>}
                   {keychainBatches === 0
                     ? 'todos sueltos, al precio individual'
                     : `${keychainBatches} ${keychainBatches === 1 ? 'tanda' : 'tandas'} de ${batchSize}` +
@@ -1385,7 +1394,9 @@ export function RapidQuoteForm({
                   </div>
                 ) : (
                   <>
-                    <Row label="Costo unitario" value={formatMoney(preview.unitCost)} />
+                    {canSeeMargins && preview.unitCost != null && (
+                      <Row label="Costo unitario" value={formatMoney(preview.unitCost)} />
+                    )}
                     {preview.keychain && preview.keychain.batches > 0 && (
                       <Row
                         label={`Tandas de ${preview.keychain.batchSize} (escala ${preview.keychain.scaleLabel})`}
@@ -1402,14 +1413,16 @@ export function RapidQuoteForm({
                       label={preview.keychain ? 'Precio promedio por llavero' : 'Precio unitario'}
                       value={formatMoney(preview.unitPrice)}
                     />
-                    <div className="flex justify-between rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1">
-                      <span className="text-emerald-700 dark:text-emerald-300">
-                        Ganancia / unidad
-                      </span>
-                      <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
-                        {formatMoney(preview.unitProfit)}
-                      </span>
-                    </div>
+                    {canSeeMargins && preview.unitProfit != null && (
+                      <div className="flex justify-between rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1">
+                        <span className="text-emerald-700 dark:text-emerald-300">
+                          Ganancia / unidad
+                        </span>
+                        <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                          {formatMoney(preview.unitProfit)}
+                        </span>
+                      </div>
+                    )}
                     <Row label="Cantidad" value={quantity} />
                   </>
                 )}

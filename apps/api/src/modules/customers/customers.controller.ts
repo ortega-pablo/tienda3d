@@ -26,6 +26,7 @@ import {
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
+import { pricesWithoutMargins } from '../pricing/margins';
 import { withoutNoInvoicePrices } from '../pricing/no-invoice';
 import { CustomerCatalogPdfService } from './customer-catalog-pdf.service';
 import { CustomerCatalogService, withoutMargins } from './customer-catalog.service';
@@ -76,6 +77,9 @@ const suspensionInputSchema = z.object({
 /** Si quien pide puede ver los precios sin factura (F25·3, D27). */
 const canNoInvoice = (user: AccessPayload) => user.permissions.includes(NO_INVOICE_PERMISSION);
 
+/** Si quien pide puede ver el costo, la ganancia y el markup (F25·2 y F25·7, D26). */
+const canSeeMargins = (user: AccessPayload) => user.permissions.includes(MARGINS_PERMISSION);
+
 /** Si quien pide puede abrir o cerrar el catálogo de un cliente en la tienda (F25·4, D28). */
 const canStoreCatalog = (user: AccessPayload) =>
   user.permissions.includes(STORE_CATALOG_PERMISSION);
@@ -113,8 +117,10 @@ export class CustomersController {
     @Param('productId') productId: string,
     @CurrentUser() user: AccessPayload,
   ) {
-    const prices = await this.customerPricing.forCustomerProduct(id, productId);
-    // Los del canal sin factura salen solo con "Ver precios sin factura" (F25·3).
+    const all = await this.customerPricing.forCustomerProduct(id, productId);
+    // El costo, la ganancia y el markup salen solo con "Ver costos y márgenes"
+    // (F25·7), y los del canal sin factura, con "Ver precios sin factura" (F25·3).
+    const prices = canSeeMargins(user) ? all : pricesWithoutMargins(all);
     return canNoInvoice(user) ? prices : withoutNoInvoicePrices(prices);
   }
 
@@ -135,7 +141,7 @@ export class CustomersController {
   async catalogJson(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
     const catalog = await this.catalog.forCustomer(id, { noInvoice: canNoInvoice(user) });
     // El markup y la ganancia salen solo con "Ver costos y márgenes" (F25·2).
-    return user.permissions.includes(MARGINS_PERMISSION) ? catalog : withoutMargins(catalog);
+    return canSeeMargins(user) ? catalog : withoutMargins(catalog);
   }
 
   @Permissions('customer:read')
@@ -150,7 +156,7 @@ export class CustomersController {
     // pide "Ver costos y márgenes" (F25·2). Default false → versión cliente
     // (limpia, solo cantidad + precio).
     const showMargins = showMarginsRaw === 'true' || showMarginsRaw === '1';
-    if (showMargins && !user.permissions.includes(MARGINS_PERMISSION)) {
+    if (showMargins && !canSeeMargins(user)) {
       throw new ForbiddenException(`Permiso requerido: ${MARGINS_PERMISSION}`);
     }
     const data = await this.catalog.forCustomer(id, { noInvoice: canNoInvoice(user) });

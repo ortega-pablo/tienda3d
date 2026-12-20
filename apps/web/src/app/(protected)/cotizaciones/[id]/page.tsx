@@ -9,9 +9,12 @@ import { QuoteItemBreakdown } from './quote-item-breakdown';
 
 export default async function QuoteDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePermission('quote:read');
-  // El desglose del cálculo pide "Ver costos y márgenes" (F25·2). La API
-  // además lo omite del DTO si no hay permiso.
-  const canSeeBreakdown = user.permissions.includes('pricing:margins:read');
+  // El desglose del cálculo (F25·2), el costo, la ganancia y el markup de cada
+  // renglón (F25·7) piden "Ver costos y márgenes". La API además los omite del
+  // DTO si no hay permiso.
+  const canSeeMargins = user.permissions.includes('pricing:margins:read');
+  // Columnas de la tabla: sin el permiso no están "Costo unit." ni "Ganancia unit.".
+  const columns = canSeeMargins ? 6 : 4;
   const { id } = await params;
 
   let quote: QuoteDto;
@@ -66,9 +69,13 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                 <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
                   <th className="py-2 pr-4 font-medium">Detalle</th>
                   <th className="py-2 pr-4 font-medium text-right">Cant.</th>
-                  <th className="py-2 pr-4 font-medium text-right">Costo unit.</th>
+                  {canSeeMargins && (
+                    <th className="py-2 pr-4 font-medium text-right">Costo unit.</th>
+                  )}
                   <th className="py-2 pr-4 font-medium text-right">Precio unit.</th>
-                  <th className="py-2 pr-4 font-medium text-right">Ganancia unit.</th>
+                  {canSeeMargins && (
+                    <th className="py-2 pr-4 font-medium text-right">Ganancia unit.</th>
+                  )}
                   <th className="py-2 pr-4 font-medium text-right">Subtotal</th>
                 </tr>
               </thead>
@@ -103,7 +110,10 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                             : keychainLot
                               ? `Llaveros personalizados — ${keychainLot}`
                               : i.adhocPayload?.templateKind === 'KEYCHAIN'
-                                ? `Llavero — tier ${i.adhocPayload.tierLabel ?? ''} (markup ${i.adhocPayload.appliedMarkupPct}%)`
+                                ? `Llavero — tier ${i.adhocPayload.tierLabel ?? ''}` +
+                                  (canSeeMargins && i.adhocPayload.appliedMarkupPct != null
+                                    ? ` (markup ${i.adhocPayload.appliedMarkupPct}%)`
+                                    : '')
                                 : 'Pieza a medida'}
                         </div>
                         {i.colors?.map((c) => (
@@ -139,9 +149,11 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                           )}
                       </td>
                       <td className="py-3 pr-4 text-right font-mono">{i.quantity}</td>
-                      <td className="py-3 pr-4 text-right font-mono text-muted-foreground">
-                        {formatMoney(i.unitCost)}
-                      </td>
+                      {canSeeMargins && (
+                        <td className="py-3 pr-4 text-right font-mono text-muted-foreground">
+                          {formatMoney(i.unitCost ?? 0)}
+                        </td>
+                      )}
                       <td className="py-3 pr-4 text-right font-mono">
                         {formatMoney(i.unitPrice)}
                         {keychainLot && (
@@ -153,12 +165,14 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                           </div>
                         )}
                       </td>
-                      <td
-                        className="py-3 pr-4 text-right font-mono text-emerald-700 dark:text-emerald-300"
-                        title="Ganancia de bolsillo por unidad — snapshot al crear la cotización."
-                      >
-                        {formatMoney(i.unitProfit)}
-                      </td>
+                      {canSeeMargins && (
+                        <td
+                          className="py-3 pr-4 text-right font-mono text-emerald-700 dark:text-emerald-300"
+                          title="Ganancia de bolsillo por unidad — snapshot al crear la cotización."
+                        >
+                          {formatMoney(i.unitProfit ?? 0)}
+                        </td>
+                      )}
                       <td className="py-3 pr-4 text-right font-mono font-semibold">
                         {formatMoney(productLineTotal)}
                       </td>
@@ -168,7 +182,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                     rows.push(
                       <tr key={`${i.id}-design`} className="text-muted-foreground">
                         <td className="py-2 pr-4 pl-4 text-sm italic">Cargo único de diseño</td>
-                        <td colSpan={4} />
+                        <td colSpan={columns - 2} />
                         <td className="py-2 pr-4 text-right font-mono">
                           {formatMoney(designSurcharge)}
                         </td>
@@ -177,10 +191,10 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                   }
                   // Desglose de cálculo (con permiso). Snapshot fiel al crear;
                   // B4: fallback para cotizaciones previas a la feature.
-                  if (canSeeBreakdown) {
+                  if (canSeeMargins) {
                     rows.push(
                       <tr key={`${i.id}-bd`}>
-                        <td colSpan={6} className="pb-3 pt-0">
+                        <td colSpan={columns} className="pb-3 pt-0">
                           {i.pricingBreakdown ? (
                             <QuoteItemBreakdown breakdown={i.pricingBreakdown} />
                           ) : (
@@ -197,22 +211,30 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
               </tbody>
               <tfoot className="border-t">
                 <tr>
-                  <td colSpan={4} className="py-2 pr-4 text-right text-sm text-muted-foreground">
+                  <td
+                    colSpan={canSeeMargins ? columns - 2 : columns - 1}
+                    className="py-2 pr-4 text-right text-sm text-muted-foreground"
+                  >
                     Subtotal
                   </td>
-                  <td
-                    className="py-2 pr-4 text-right font-mono text-emerald-700 dark:text-emerald-300"
-                    title="Ganancia de bolsillo total estimada (Σ unit_profit × cantidad)."
-                  >
-                    {formatMoney(
-                      quote.items.reduce((acc, i) => acc + i.unitProfit * i.quantity, 0),
-                    )}
-                  </td>
+                  {canSeeMargins && (
+                    <td
+                      className="py-2 pr-4 text-right font-mono text-emerald-700 dark:text-emerald-300"
+                      title="Ganancia de bolsillo total estimada (Σ unit_profit × cantidad)."
+                    >
+                      {formatMoney(
+                        quote.items.reduce((acc, i) => acc + (i.unitProfit ?? 0) * i.quantity, 0),
+                      )}
+                    </td>
+                  )}
                   <td className="py-2 pr-4 text-right font-mono">{formatMoney(quote.subtotal)}</td>
                 </tr>
                 {quote.discount > 0 && (
                   <tr>
-                    <td colSpan={5} className="py-2 pr-4 text-right text-sm text-muted-foreground">
+                    <td
+                      colSpan={columns - 1}
+                      className="py-2 pr-4 text-right text-sm text-muted-foreground"
+                    >
                       Descuento
                     </td>
                     <td className="py-2 pr-4 text-right font-mono">
@@ -221,7 +243,7 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                   </tr>
                 )}
                 <tr>
-                  <td colSpan={5} className="py-2 pr-4 text-right font-medium">
+                  <td colSpan={columns - 1} className="py-2 pr-4 text-right font-medium">
                     Total
                   </td>
                   <td className="py-2 pr-4 text-right font-mono text-lg font-bold">

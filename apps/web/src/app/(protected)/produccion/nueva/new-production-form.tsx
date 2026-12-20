@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { useHasPermission } from '@/components/user-provider';
 
 export interface ProductLite {
   id: string;
@@ -71,6 +72,8 @@ export function NewProductionForm({
   filaments: FilamentLite[];
 }) {
   const router = useRouter();
+  // El costo pide "Ver costos y márgenes" (F25·7): sin él, no se pide ni se muestra.
+  const canSeeMargins = useHasPermission()('pricing:margins:read');
   const [productId, setProductId] = useState(products[0]?.id ?? '');
   const [quantity, setQuantity] = useState('1');
   const [overrides, setOverrides] = useState<Record<string, string>>({});
@@ -81,10 +84,7 @@ export function NewProductionForm({
 
   // Index filaments by parent id and by variant id, so we can look up either
   // direction quickly when rendering the per-piece picker.
-  const filamentsByParent = useMemo(
-    () => new Map(filaments.map((f) => [f.id, f])),
-    [filaments],
-  );
+  const filamentsByParent = useMemo(() => new Map(filaments.map((f) => [f.id, f])), [filaments]);
 
   useEffect(() => {
     if (!productId) {
@@ -94,7 +94,9 @@ export function NewProductionForm({
     let cancelled = false;
     Promise.all([
       api<ProductDetail>(`/products/${productId}`),
-      api<CostingResult>(`/products/${productId}/cost`).catch(() => null),
+      canSeeMargins
+        ? api<CostingResult>(`/products/${productId}/cost`).catch(() => null)
+        : Promise.resolve(null),
     ]).then(([prod, cost]) => {
       if (cancelled) return;
       setProduct(prod);
@@ -113,7 +115,7 @@ export function NewProductionForm({
     return () => {
       cancelled = true;
     };
-  }, [productId, filaments]);
+  }, [productId, filaments, canSeeMargins]);
 
   const piecesNeedingColor = useMemo(() => {
     if (!product) return [];
@@ -153,7 +155,9 @@ export function NewProductionForm({
       // recompute the authoritative total when the order is created.
       out.push({
         materialId,
-        materialName: variant ? `${parent?.name ?? ''} · ${variant.color ?? variant.name}` : materialId,
+        materialName: variant
+          ? `${parent?.name ?? ''} · ${variant.color ?? variant.name}`
+          : materialId,
         unit: 'kg',
         recipeQty: recipeQtyKg,
         wastePct: 0,
@@ -252,10 +256,7 @@ export function NewProductionForm({
                 const selected = overrides[piece.id] ?? '';
 
                 return (
-                  <div
-                    key={piece.id}
-                    className="grid gap-2 rounded-md border p-3 sm:grid-cols-12"
-                  >
+                  <div key={piece.id} className="grid gap-2 rounded-md border p-3 sm:grid-cols-12">
                     <div className="sm:col-span-5">
                       <div className="font-medium">{piece.name}</div>
                       <div className="text-xs text-muted-foreground">
@@ -281,8 +282,8 @@ export function NewProductionForm({
                         </p>
                       ) : variants.length === 0 ? (
                         <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-warning-foreground">
-                          ⚠ {parent.name} no tiene variantes (colores) cargadas. Agregá al menos
-                          una desde Insumos antes de fabricar.
+                          ⚠ {parent.name} no tiene variantes (colores) cargadas. Agregá al menos una
+                          desde Insumos antes de fabricar.
                         </p>
                       ) : (
                         <>
@@ -298,11 +299,7 @@ export function NewProductionForm({
                           >
                             <option value="">Elegí color…</option>
                             {variants.map((v) => (
-                              <option
-                                key={v.id}
-                                value={v.id}
-                                disabled={!v.isActive}
-                              >
+                              <option key={v.id} value={v.id} disabled={!v.isActive}>
                                 {v.color ?? v.name} · stock {formatNumber(v.currentStock, 3)} kg
                                 {!v.isActive ? ' (inactivo)' : ''}
                               </option>
@@ -319,10 +316,7 @@ export function NewProductionForm({
         )}
 
         <div className="flex justify-end">
-          <Button
-            onClick={submit}
-            disabled={!productId || !quantity || saving || !allColorsPicked}
-          >
+          <Button onClick={submit} disabled={!productId || !quantity || saving || !allColorsPicked}>
             {saving ? <Spinner size="sm" /> : <Save className="h-4 w-4" />}
             {saving ? 'Creando…' : 'Crear orden'}
           </Button>
@@ -330,36 +324,43 @@ export function NewProductionForm({
       </div>
 
       <div className="space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Costo</CardTitle>
-            <CardDescription>Snapshot al crear la orden.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {unitCost == null ? (
-              <p className="text-sm text-muted-foreground">Calculando…</p>
-            ) : (
-              <>
-                <div className="text-2xl font-bold">{formatMoney(totalCost ?? 0)}</div>
-                <div className="text-xs text-muted-foreground">
-                  {formatMoney(unitCost)} × {quantity}
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+        {canSeeMargins && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Costo</CardTitle>
+              <CardDescription>Snapshot al crear la orden.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {unitCost == null ? (
+                <p className="text-sm text-muted-foreground">Calculando…</p>
+              ) : (
+                <>
+                  <div className="text-2xl font-bold">{formatMoney(totalCost ?? 0)}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {formatMoney(unitCost)} × {quantity}
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardHeader>
             <CardTitle>Consumo previsto</CardTitle>
-            <CardDescription>Por color elegido. El servidor agrega desperdicio al confirmar.</CardDescription>
+            <CardDescription>
+              Por color elegido. El servidor agrega desperdicio al confirmar.
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {consumption.length === 0 && (
               <p className="text-muted-foreground">Elegí los colores para ver el consumo.</p>
             )}
             {consumption.map((c) => (
-              <div key={c.materialId} className="flex justify-between gap-2 border-b pb-1 last:border-b-0">
+              <div
+                key={c.materialId}
+                className="flex justify-between gap-2 border-b pb-1 last:border-b-0"
+              >
                 <div className="font-medium">{c.materialName}</div>
                 <div className="text-right font-mono">
                   {formatNumber(c.totalQty, 3)} {c.unit}

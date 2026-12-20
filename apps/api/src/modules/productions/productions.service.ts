@@ -40,6 +40,17 @@ export interface ProductionDetailDto extends ProductionDto {
   consumption: ProductionConsumptionLine[];
 }
 
+/**
+ * Una orden sin su costo, para quien no tiene "Ver costos y márgenes" (F25·7,
+ * D26): el resto (producto, cantidad, estado y consumo) lo sigue viendo.
+ */
+export function productionWithoutCost<T extends ProductionDto>(
+  order: T,
+): Omit<T, 'totalCostSnapshot'> {
+  const { totalCostSnapshot: _cost, ...rest } = order;
+  return rest;
+}
+
 @Injectable()
 export class ProductionsService {
   constructor(
