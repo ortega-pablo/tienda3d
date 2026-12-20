@@ -31,6 +31,16 @@ describe('validate-secrets', () => {
     ).toHaveLength(3);
   });
 
+  it('rechaza un secreto de firma corto, en cualquiera de los dos sentidos', () => {
+    expect(
+      findSecretIssues({
+        ...good,
+        EVENTS_SECRET_T3D_TO_SF: 'corto',
+        EVENTS_SECRET_SF_TO_T3D: 'corto',
+      } as NodeJS.ProcessEnv).map((i) => i.variable),
+    ).toEqual(['EVENTS_SECRET_T3D_TO_SF', 'EVENTS_SECRET_SF_TO_T3D']);
+  });
+
   it('aborta en producción y sólo advierte en desarrollo', () => {
     const bad = { JWT_SECRET: 'changeme', REFRESH_SECRET: 'changeme' } as NodeJS.ProcessEnv;
     expect(() => assertSecrets(bad, true)).toThrow(/no se arranca en producción/);
@@ -43,15 +53,27 @@ describe('validate-secrets', () => {
 
   it('revisa la contraseña de la base cuando hay DATABASE_URL', () => {
     const conBase = (password: string) =>
-      findSecretIssues({ ...good, DATABASE_URL: `postgresql://tienda3d:${password}@db:5432/tienda3d` });
-    expect(conBase('changeme')[0]).toMatchObject({ variable: 'DATABASE_URL', reason: expect.stringMatching(/ejemplo/) });
+      findSecretIssues({
+        ...good,
+        DATABASE_URL: `postgresql://tienda3d:${password}@db:5432/tienda3d`,
+      });
+    expect(conBase('changeme')[0]).toMatchObject({
+      variable: 'DATABASE_URL',
+      reason: expect.stringMatching(/ejemplo/),
+    });
     expect(conBase('corta')[0]!.reason).toMatch(/al menos 16/);
     expect(conBase('Xk2pL9vQ7wR4tY8zN5m')).toEqual([]);
   });
 
   it('exige las credenciales de cada integración habilitada', () => {
-    const issues = findSecretIssues({ ...good, INTEGRATION_MELI_ENABLED: 'true', MELI_CLIENT_ID: 'id' });
-    expect(issues).toEqual([{ variable: 'MELI_CLIENT_SECRET', reason: expect.stringMatching(/INTEGRATION_MELI_ENABLED/) }]);
+    const issues = findSecretIssues({
+      ...good,
+      INTEGRATION_MELI_ENABLED: 'true',
+      MELI_CLIENT_ID: 'id',
+    });
+    expect(issues).toEqual([
+      { variable: 'MELI_CLIENT_SECRET', reason: expect.stringMatching(/INTEGRATION_MELI_ENABLED/) },
+    ]);
     expect(findSecretIssues({ ...good, INTEGRATION_ARCA_ENABLED: 'false' })).toEqual([]);
   });
 });
@@ -72,4 +94,3 @@ describe('seedAdminPasswordIssue', () => {
     expect(seedAdminPasswordIssue('una-clave-larga-y-propia')).toBeNull();
   });
 });
-
