@@ -1,7 +1,16 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { MaterialType, MaterialUnit, QuoteType, StockMovementType } from '@prisma/client';
+import {
+  CustomerSource,
+  MaterialType,
+  MaterialUnit,
+  QuoteType,
+  StockMovementType,
+  WebDeliveryMethod,
+  WebOrderPayment,
+  WebPaymentMethod,
+} from '@prisma/client';
 import type { RemovalResultDto } from '@tienda3d/shared';
 import request from 'supertest';
 import { AppModule } from '@/app.module';
@@ -14,7 +23,7 @@ import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../..
  * F27·4: borrar un insumo, un proveedor, un canal o un cliente dice qué pasó.
  * Lo que tiene historia no se borra, queda inactivo: un insumo con movimientos
  * de stock o en una receta, un proveedor con precios cargados, un canal o un
- * cliente con cotizaciones. Antes los cuatro `DELETE` contestaban 204 en los dos
+ * cliente con cotizaciones, y un cliente con pedidos de la tienda (F27·13). Antes los cuatro `DELETE` contestaban 204 en los dos
  * casos y el panel avisaba "eliminado" aunque hubiera quedado inactivo; ahora
  * contestan 200 con `{ outcome: 'deleted' | 'deactivated' }`, y el panel lo
  * repite. Se prueba por HTTP, como lo usa el panel.
@@ -202,6 +211,59 @@ describe('[int] Borrar dice si se eliminó o se desactivó (F27·4)', () => {
 
       expect(await prisma.customer.findMany({ select: { name: true, isActive: true } })).toEqual([
         { name: 'Librería Sur', isActive: false },
+      ]);
+    });
+
+    // F27·13 (D48): un pedido de la tienda cuenta como historia, igual que una
+    // cotización. Antes se intentaba borrar y la base lo frenaba con un 409
+    // "Operación bloqueada por una referencia existente".
+    it('uno con pedidos de la tienda y sin cotizaciones se desactiva, con su auditoría', async () => {
+      const comprador = await prisma.customer.create({
+        data: { name: 'Ana Web', email: 'ana@example.com', source: CustomerSource.WEB },
+      });
+      const sinHistoria = await prisma.customer.create({ data: { name: 'Kiosco Norte' } });
+      const pedido = await prisma.webOrder.create({
+        data: {
+          code: 'W-2026-0001',
+          externalId: 'sitio-pedido-1',
+          number: 1001,
+          customerId: comprador.id,
+          paymentMethod: WebPaymentMethod.BANK_TRANSFER,
+          paymentStatus: WebOrderPayment.APPROVED,
+          deliveryMethod: WebDeliveryMethod.PICKUP,
+          shippingLabel: 'Retiro en el local',
+          subtotalCents: 1_500_000,
+          totalCents: 1_500_000,
+          placedAt: new Date('2026-12-01T15:00:00Z'),
+        },
+      });
+
+      expect(await outcomeOf(`/customers/${comprador.id}`)).toEqual({ outcome: 'deactivated' });
+      expect(await outcomeOf(`/customers/${sinHistoria.id}`)).toEqual({ outcome: 'deleted' });
+
+      // Queda inactivo con su pedido, y el otro ya no está.
+      expect(await prisma.customer.findMany({ select: { name: true, isActive: true } })).toEqual([
+        { name: 'Ana Web', isActive: false },
+      ]);
+      expect(await prisma.webOrder.findUniqueOrThrow({ where: { id: pedido.id } })).toMatchObject({
+        customerId: comprador.id,
+      });
+
+      const auditOf = (entityId: string) =>
+        prisma.auditLog.findMany({
+          where: { entity: 'Customer', entityId },
+          select: { action: true, actorId: true, before: true, after: true },
+        });
+      expect(await auditOf(comprador.id)).toEqual([
+        {
+          action: 'deactivate',
+          actorId: fx.userId,
+          before: { name: 'Ana Web', isActive: true },
+          after: { name: 'Ana Web', isActive: false },
+        },
+      ]);
+      expect(await auditOf(sinHistoria.id)).toEqual([
+        expect.objectContaining({ action: 'delete', after: null }),
       ]);
     });
   });
