@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus, Trash2 } from 'lucide-react';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
@@ -117,8 +118,7 @@ export function ChannelsManager({ initial }: { initial: ChannelDto[] }) {
           const more = impact.productsEnabled > 3 ? ` (y ${impact.productsEnabled - 3} más)` : '';
           description.push(
             <p key="prods">
-              <strong>{impact.productsEnabled}</strong> productos lo tienen habilitado:{' '}
-              {sample}
+              <strong>{impact.productsEnabled}</strong> productos lo tienen habilitado: {sample}
               {more}. Dejarán de mostrar precios en este canal.
             </p>,
           );
@@ -184,8 +184,15 @@ export function ChannelsManager({ initial }: { initial: ChannelDto[] }) {
         variant: 'destructive',
       });
       if (!ok) return;
-      await api(`/channels/${c.id}`, { method: 'DELETE' });
-      toast.success('Canal eliminado.');
+      // Con cotizaciones la API lo desactiva en lugar de borrarlo, y lo dice (F27·4).
+      const { outcome } = await api<RemovalResultDto>(`/channels/${c.id}`, { method: 'DELETE' });
+      if (outcome === 'deleted') {
+        setChannels((list) => list.filter((x) => x.id !== c.id));
+        toast.success('Canal eliminado.');
+      } else {
+        setChannels((list) => list.map((x) => (x.id === c.id ? { ...x, isActive: false } : x)));
+        toast.success('Canal desactivado: tiene cotizaciones.');
+      }
       router.refresh();
     } catch (err) {
       handleApiError(err);
@@ -249,8 +256,7 @@ export function ChannelsManager({ initial }: { initial: ChannelDto[] }) {
                     <span>Simple · régimen global</span>
                   ) : (
                     <span>
-                      Detallado · IIBB {formatNumber(c.iibbPct ?? 0)}%
-                      {c.appliesIva && ' · IVA 21%'}
+                      Detallado · IIBB {formatNumber(c.iibbPct ?? 0)}%{c.appliesIva && ' · IVA 21%'}
                     </span>
                   )}
                 </td>
@@ -314,12 +320,11 @@ function ChannelDialog({
   const isNew = !editing.id;
   const detailed = editing.taxMode === 'DETAILED';
   const showCommissionField = editing.kind === 'CUSTOM';
-  const lockedKindReason =
-    editing.isSystem
-      ? `${KIND_LABEL[editing.kind]} es un canal del sistema. El tipo no se puede cambiar.`
-      : !isNew
-        ? `Tipo bloqueado para no romper la conexión con productos y cotizaciones.`
-        : null;
+  const lockedKindReason = editing.isSystem
+    ? `${KIND_LABEL[editing.kind]} es un canal del sistema. El tipo no se puede cambiar.`
+    : !isNew
+      ? `Tipo bloqueado para no romper la conexión con productos y cotizaciones.`
+      : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4">
@@ -438,8 +443,8 @@ function ChannelDialog({
 
             {!detailed && (
               <p className="text-xs text-muted-foreground">
-                Aplica el régimen unificado global (editable en Parámetros). Para cargar IIBB, IVA
-                o retenciones por separado pasá a modo detallado.
+                Aplica el régimen unificado global (editable en Parámetros). Para cargar IIBB, IVA o
+                retenciones por separado pasá a modo detallado.
               </p>
             )}
 

@@ -1,5 +1,11 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ChannelKind, InvoiceType, Prisma, TaxMode } from '@prisma/client';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
 
@@ -116,7 +122,8 @@ export class ChannelsService {
     return this.toDto(updated);
   }
 
-  async remove(id: string): Promise<void> {
+  /** Con cotizaciones no se borra: queda inactivo y lo dice (F27·4). */
+  async remove(id: string): Promise<RemovalResultDto> {
     const channel = await this.prisma.channel.findUnique({ where: { id } });
     if (!channel) throw new NotFoundException('Canal inexistente');
     if (channel.isSystem) {
@@ -127,11 +134,12 @@ export class ChannelsService {
     const used = await this.prisma.quote.count({ where: { channelId: id } });
     if (used > 0) {
       await this.prisma.channel.update({ where: { id }, data: { isActive: false } });
-      return;
+      return { outcome: 'deactivated' };
     }
     await this.prisma.channel.delete({ where: { id } }).catch(() => {
       throw new NotFoundException('Canal inexistente');
     });
+    return { outcome: 'deleted' };
   }
 
   private toPrismaCreate(input: ChannelInput): Prisma.ChannelCreateInput {

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus, Trash2 } from 'lucide-react';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
@@ -97,7 +98,11 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
     }
   };
 
-  const remove = async (id: string) => {
+  /**
+   * Sin precios cargados se borra y sale de la lista; con precios la API lo
+   * desactiva y la fila queda inactiva, con "Reactivar" (F27·4).
+   */
+  const remove = async (supplier: SupplierDto) => {
     const ok = await confirm({
       title: '¿Eliminar proveedor?',
       description: 'Si tiene precios asociados será desactivado en lugar de eliminarse.',
@@ -107,8 +112,16 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
     if (!ok) return;
     setPending(true);
     try {
-      await api(`/suppliers/${id}`, { method: 'DELETE' });
-      toast.success('Proveedor eliminado.');
+      const { outcome } = await api<RemovalResultDto>(`/suppliers/${supplier.id}`, {
+        method: 'DELETE',
+      });
+      if (outcome === 'deleted') {
+        setItems((list) => list.filter((s) => s.id !== supplier.id));
+        toast.success('Proveedor eliminado.');
+      } else {
+        replaceSupplier({ ...supplier, isActive: false });
+        toast.success('Proveedor desactivado: tiene precios cargados.');
+      }
       router.refresh();
     } catch (err) {
       handleApiError(err);
@@ -170,7 +183,7 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => remove(s.id)}
+                        onClick={() => remove(s)}
                         disabled={pending}
                       >
                         <Trash2 className="h-4 w-4 text-destructive" />

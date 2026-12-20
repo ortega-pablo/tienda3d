@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import { PrismaService } from '@/common/prisma/prisma.service';
 
 export interface SupplierDto {
@@ -65,15 +66,17 @@ export class SuppliersService {
     return list.find((s) => s.id === id) as SupplierDto;
   }
 
-  async remove(id: string): Promise<void> {
+  /** Con precios cargados no se borra: queda inactivo y lo dice (F27·4). */
+  async remove(id: string): Promise<RemovalResultDto> {
     const used = await this.prisma.supplierMaterial.count({ where: { supplierId: id } });
     if (used > 0) {
       // Soft-delete to preserve historical prices.
       await this.prisma.supplier.update({ where: { id }, data: { isActive: false } });
-      return;
+      return { outcome: 'deactivated' };
     }
     await this.prisma.supplier.delete({ where: { id } }).catch(() => {
       throw new NotFoundException('Proveedor inexistente');
     });
+    return { outcome: 'deleted' };
   }
 }
