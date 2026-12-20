@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,7 +13,7 @@ import { OutboxService } from '@/modules/outbox/outbox.service';
 import { WebQuoteRequestsService } from '@/modules/web-quote-requests/web-quote-requests.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec } from '@/common/utils/decimal';
-import { addBusinessDays, startOfBusinessMonth } from '@/common/utils/date';
+import { formatDateAr, startOfBusinessMonth } from '@/common/utils/date';
 import { DocumentCodeService } from '@/common/utils/document-code';
 import { CostingService } from '../costing/costing.service';
 import type { CostingResult } from '../costing/costing.types';
@@ -28,6 +29,7 @@ import { PricingService } from '../pricing/pricing.service';
 import { roundPriceUp } from '../pricing/round-price';
 import type { CustomerPricingProfile, PriceLine, PricingGlobals } from '../pricing/pricing.types';
 import { CategoryTiersService } from '../categories/category-tiers.service';
+import { isValidityOver, quoteValidUntil } from './quote-validity';
 import type {
   AdhocItemInput,
   AdhocItemPayload,
@@ -35,6 +37,8 @@ import type {
   QuoteDto,
   QuoteItemDto,
   QuoteItemInput,
+  QuoteItemKeychainLot,
+  QuoteItemPreviewDto,
   QuoteItemPricingBreakdown,
   QuoteSummaryDto,
 } from './quotes.types';
@@ -90,17 +94,7 @@ type BuiltItemRow = {
   cost: CostingResult;
   line: PriceLine | null;
   /** Llavero personalizado (F24·1): cómo se armó el renglón. */
-  keychain?: KeychainLotSummary;
-};
-
-/** Tandas y sueltos de un renglón de llaveros personalizados (F24·1). */
-type KeychainLotSummary = {
-  batchSize: number;
-  batches: number;
-  loose: number;
-  scaleLabel: string;
-  batchPrice: number | null;
-  individualPrice: number;
+  keychain?: QuoteItemKeychainLot;
 };
 
 /** Flags del cliente que mueven el motor en una cotización a medida (sin producto). */
@@ -123,6 +117,50 @@ type ResolvedCustomerContext = {
   /** Snapshot serializable que se persiste en `Quote.customerProfileSnapshot`. */
   snapshot: CustomerSnapshot;
 };
+
+/** Lo que lee un cambio de estado: la imputación del volumen y los precios del día. */
+const STATUS_CHANGE_INCLUDE = {
+  items: {
+    select: {
+      id: true,
+      productId: true,
+      description: true,
+      quantity: true,
+      adhocPayload: true,
+      product: {
+        select: { categoryId: true, category: { select: { parentId: true } } },
+      },
+    },
+  },
+} satisfies Prisma.QuoteInclude;
+
+type StatusChangeRow = Prisma.QuoteGetPayload<{ include: typeof STATUS_CHANGE_INCLUDE }>;
+
+/** Una cotización recalculada con los precios del día, lista para guardar (F27·7). */
+type RepricedQuote = {
+  subtotal: number;
+  total: number;
+  validUntil: Date;
+  customerProfileSnapshot: Prisma.InputJsonValue | null;
+  items: Array<{ id: string; data: Prisma.QuoteItemUpdateInput }>;
+};
+
+/** El renglón guardado como entrada del motor, para recalcularlo (F27·7). */
+function toItemInput(item: StatusChangeRow['items'][number]): QuoteItemInput {
+  const quantity = dec(item.quantity);
+  if (item.productId) {
+    return { type: 'PRODUCT', productId: item.productId, quantity, description: item.description };
+  }
+  if (item.adhocPayload && typeof item.adhocPayload === 'object') {
+    return {
+      type: 'ADHOC',
+      description: item.description,
+      quantity,
+      payload: item.adhocPayload as unknown as AdhocItemPayload,
+    };
+  }
+  throw new BadRequestException(`El producto de "${item.description}" ya no existe`);
+}
 
 @Injectable()
 export class QuotesService {
@@ -368,9 +406,7 @@ export class QuotesService {
           // Validez del documento: 15 días hábiles (lun-vie) desde la emisión.
           // Es una regla fija del negocio — si el caller manda validUntil se
           // respeta, si no se computa el default.
-          validUntil: input.validUntil
-            ? new Date(input.validUntil)
-            : addBusinessDays(new Date(), 15),
+          validUntil: input.validUntil ? new Date(input.validUntil) : quoteValidUntil(new Date()),
           notes: input.notes ?? null,
           subtotal,
           discount,
@@ -449,6 +485,10 @@ export class QuotesService {
   /**
    * `rejectionNote` es el motivo de un rechazo (F28·10, D42): queda con la
    * cotización mientras siga rechazada y, si vino de la tienda, viaja en el aviso.
+   *
+   * La validez manda (F27·7, D40): con la validez cumplida una cotización no se
+   * acepta, y enviarla así la recalcula con los precios del día. Aceptar pasa
+   * siempre por acá: también los pedidos de la tienda, que se aceptan en el panel.
    */
   async setStatus(
     id: string,
@@ -460,55 +500,114 @@ export class QuotesService {
     if (note && status !== QuoteStatus.REJECTED) {
       throw new BadRequestException('El motivo va solo al rechazar la cotización.');
     }
-    const existing = await this.prisma.quote.findUnique({
-      where: { id },
-      include: {
-        items: {
-          select: {
-            productId: true,
-            quantity: true,
-            product: {
-              select: { categoryId: true, category: { select: { parentId: true } } },
-            },
-          },
-        },
-      },
-    });
+    const existing = await this.findForStatusChange(id);
     if (!existing) throw new NotFoundException('Cotización inexistente');
     if (!this.isValidTransition(existing.status, status)) {
       throw new BadRequestException(`Transición no válida ${existing.status} → ${status}`);
     }
+    const now = new Date();
+    const validityOver = isValidityOver(existing.validUntil, now);
+    if (status === QuoteStatus.ACCEPTED && validityOver) {
+      throw new BadRequestException(
+        `La validez de esta cotización terminó el ${formatDateAr(existing.validUntil!)}: ya no se puede aceptar. ` +
+          'Volvela a borrador y enviala de nuevo, así sale con los precios de hoy.',
+      );
+    }
+    const repriced =
+      status === QuoteStatus.SENT && validityOver ? await this.reprice(existing, now) : null;
+    await this.changeStatus(existing, status, { actorId, note, repriced });
+    return this.get(id);
+  }
 
+  /**
+   * El vencimiento diario (F27·7, D40): pasa a "Vencida" una enviada con la
+   * validez cumplida por el mismo camino que vencerla a mano, así que si vino de
+   * la tienda le avisa. False si ya no corresponde: otro la movió o la reenvió.
+   */
+  async expireIfDue(id: string, now: Date): Promise<boolean> {
+    const existing = await this.findForStatusChange(id);
+    if (existing?.status !== QuoteStatus.SENT || !isValidityOver(existing.validUntil, now)) {
+      return false;
+    }
+    try {
+      await this.changeStatus(existing, QuoteStatus.EXPIRED, {
+        actorId: null,
+        auditAction: 'auto-expire',
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof ConflictException) return false;
+      throw error;
+    }
+  }
+
+  private findForStatusChange(id: string): Promise<StatusChangeRow | null> {
+    return this.prisma.quote.findUnique({ where: { id }, include: STATUS_CHANGE_INCLUDE });
+  }
+
+  /**
+   * El cambio de estado, en una transacción con el aviso a la tienda, la
+   * imputación del volumen mensual y, si se reenvía vencida, los precios del día;
+   * después, la auditoría. Lo usan el panel y el vencimiento diario.
+   */
+  private async changeStatus(
+    existing: StatusChangeRow,
+    status: QuoteStatus,
+    opts: {
+      actorId: string | null;
+      note?: string | null;
+      repriced?: RepricedQuote | null;
+      auditAction?: string;
+    },
+  ): Promise<void> {
+    const { actorId, note = null, repriced = null, auditAction = 'status-change' } = opts;
+    const id = existing.id;
     const wasAccepted = existing.status === QuoteStatus.ACCEPTED;
     const willBeAccepted = status === QuoteStatus.ACCEPTED;
+    const total = repriced ? repriced.total : dec(existing.total);
 
     await this.prisma.$transaction(async (tx) => {
       // Update condicional sobre el estado leído: la validación de transición
       // lee antes de escribir, así que sin esto dos requests concurrentes
       // pasarían ambos y la imputación de volumen —que es acumulativa— se
       // aplicaría dos veces. Si otro request ya movió la cotización, afecta 0
-      // filas y abortamos.
+      // filas y abortamos. La validez también cuenta: así el vencimiento diario
+      // no vence una que se reenvió mientras tanto con validez nueva (F27·7).
       const claimed = await tx.quote.updateMany({
-        where: { id, status: existing.status },
+        where: { id, status: existing.status, validUntil: existing.validUntil },
         // Salir del rechazo borra el motivo: el que vale es el del último rechazo.
-        data: { status, rejectionNote: note },
+        data: {
+          status,
+          rejectionNote: note,
+          ...(repriced && {
+            subtotal: repriced.subtotal,
+            total: repriced.total,
+            validUntil: repriced.validUntil,
+            ...(repriced.customerProfileSnapshot && {
+              customerProfileSnapshot: repriced.customerProfileSnapshot,
+            }),
+          }),
+        },
       });
       if (claimed.count === 0) {
         throw new ConflictException(
           'La cotización cambió de estado mientras se procesaba. Recargá la página.',
         );
       }
+      for (const item of repriced?.items ?? []) {
+        await tx.quoteItem.update({ where: { id: item.id }, data: item.data });
+      }
 
       // Un pedido de la tienda (F21·3): el cliente lo ve en Mi cuenta y, si es la
       // respuesta, le llega un mail. Volver a borrador o reenviarlo también se avisa
       // (F28·7): la tienda lo muestra "En revisión del taller", sin mail. Un rechazo
-      // lleva su motivo, si lo tiene (F28·10).
+      // lleva su motivo, si lo tiene (F28·10). Reenviado vencido, va el total nuevo.
       if (existing.externalId) {
         await this.outbox.enqueue(tx, 'b2b_order.status_changed', {
           externalId: existing.externalId,
           code: existing.code,
           status,
-          totalCents: Math.round(dec(existing.total) * 100),
+          totalCents: Math.round(total * 100),
           rejectionNote: note,
           changedAt: new Date().toISOString(),
         });
@@ -532,11 +631,69 @@ export class QuotesService {
       actorId,
       entity: 'Quote',
       entityId: id,
-      action: 'status-change',
-      before: { status: existing.status },
-      after: note ? { status, rejectionNote: note } : { status },
+      action: auditAction,
+      before: repriced
+        ? {
+            status: existing.status,
+            total: dec(existing.total),
+            validUntil: existing.validUntil?.toISOString() ?? null,
+          }
+        : { status: existing.status },
+      after: {
+        status,
+        ...(note && { rejectionNote: note }),
+        ...(repriced && { total: repriced.total, validUntil: repriced.validUntil.toISOString() }),
+      },
     });
-    return this.get(id);
+  }
+
+  /**
+   * Los precios del día para reenviar una cotización con la validez cumplida
+   * (F27·7, D40): cada renglón vuelve a pasar por el motor con el cliente y el
+   * canal de hoy, como al crearla, y la validez arranca de nuevo. Lo demás no
+   * cambia: renglones, cantidades, descripciones, colores y descuento.
+   */
+  private async reprice(existing: StatusChangeRow, now: Date): Promise<RepricedQuote> {
+    try {
+      const inputs = existing.items.map(toItemInput);
+      const customerCtx = existing.customerId
+        ? await this.resolveCustomerContext(existing.customerId, inputs)
+        : null;
+      const cache = this.newBuildCache();
+      const built = await Promise.all(
+        inputs.map((item) => this.buildItemRow(item, existing.channelId, customerCtx, cache)),
+      );
+      const { roundingStep } = await cache.getGlobals();
+      const subtotal = built.reduce((acc, b) => acc + Number(b.row.lineTotal), 0);
+      const total = roundPriceUp(Math.max(subtotal - dec(existing.discount), 0), roundingStep);
+      return {
+        subtotal,
+        total,
+        validUntil: quoteValidUntil(now),
+        customerProfileSnapshot: customerCtx
+          ? (customerCtx.snapshot as unknown as Prisma.InputJsonValue)
+          : null,
+        items: built.map(({ row }, i) => ({
+          id: existing.items[i]!.id,
+          data: {
+            unitCost: row.unitCost,
+            unitPrice: row.unitPrice,
+            unitProfit: row.unitProfit,
+            lineTotal: row.lineTotal,
+            adhocPayload: row.adhocPayload,
+            pricingBreakdown: row.pricingBreakdown,
+          },
+        })),
+      };
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() < 500) {
+        throw new BadRequestException(
+          `No se pudo recalcular la cotización con los precios de hoy (${error.message.replace(/\.$/, '')}). ` +
+            'Hacé una nueva con "Usar como base".',
+        );
+      }
+      throw error;
+    }
   }
 
   /**
@@ -638,16 +795,7 @@ export class QuotesService {
     item: QuoteItemInput,
     channelId: string | null,
     customerId: string | null = null,
-  ): Promise<{
-    unitCost: number;
-    unitPrice: number;
-    unitProfit: number;
-    lineTotal: number;
-    /** Cargo de diseño grossed-up para mostrar separado del unitPrice × qty. */
-    designSurcharge: number;
-    warnings: string[];
-    keychain?: KeychainLotSummary;
-  }> {
+  ): Promise<QuoteItemPreviewDto> {
     const customerCtx = customerId ? await this.resolveCustomerContext(customerId, [item]) : null;
     // El cliente ya no lleva canal default — el form siempre manda channelId.
     const effectiveChannel = channelId ?? null;
