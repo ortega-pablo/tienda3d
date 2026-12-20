@@ -53,6 +53,30 @@ export interface CustomerWithRelations extends CustomerLite {
   productOverrides: CustomerProductOverrideDto[];
 }
 
+/**
+ * El resumen del cierre mensual (`POST /customers/cron/monthly-close`, F26·6):
+ * `MonthlyCloseSummary` de `customer-cron.service.ts`, con lo que muestra el
+ * panel.
+ */
+export interface MonthlyCloseSummaryDto {
+  /** Primer día del mes que se cerró (UTC). */
+  closedMonth: string;
+  /** Compromisos evaluados: los de los clientes activos con compromiso mensual. */
+  evaluatedCommitments: number;
+  /** Compromisos suspendidos en este cierre (los que ya estaban, no cuentan). */
+  suspendedCommitments: number;
+  actions: Array<{
+    customerId: string;
+    customerName: string;
+    categoryId: string;
+    categoryName: string;
+    unitsSold: number;
+    committedQty: number;
+    fulfilled: boolean;
+    suspended: boolean;
+  }>;
+}
+
 export interface CategoryNode {
   id: string;
   name: string;

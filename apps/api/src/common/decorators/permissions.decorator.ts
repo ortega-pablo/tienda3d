@@ -40,3 +40,12 @@ export const NO_INVOICE_PERMISSION = 'pricing:no-invoice:read';
  * lo tiene solo el admin.
  */
 export const STORE_CATALOG_PERMISSION = 'customer:portal:manage';
+
+/**
+ * "Correr el cierre mensual" (F26·6, D33): correr a mano, desde Clientes, el
+ * cierre de los compromisos mensuales (`POST customers/cron/monthly-close`),
+ * que puede suspender el mayoreo de un cliente. Hasta acá lo pedía
+ * `customer:write`, que tiene también el operador. El cierre automático del
+ * día 1 no pasa por la API y sigue igual. De entrada lo tiene solo el admin.
+ */
+export const MONTHLY_CLOSE_PERMISSION = 'customer:monthly-close';

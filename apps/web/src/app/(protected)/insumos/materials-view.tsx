@@ -534,6 +534,8 @@ export function MaterialsView({
           parent={dialog.parent ?? null}
           onClose={() => setDialog(null)}
           onSaved={upsertMaterial}
+          // "Stock" se abre encima del formulario, que no pierde lo que se cargó (F27·3).
+          onAdjustStock={dialog.material ? () => setShowingStockFor(dialog.material) : undefined}
         />
       )}
       {showingPricesFor && (
@@ -554,6 +556,8 @@ export function MaterialsView({
           onMaterialUpdated={(m) => {
             handleStockUpdated(m);
             setShowingStockFor(m);
+            // Si se abrió desde "Editar", el formulario muestra el stock nuevo.
+            setDialog((d) => (d?.material?.id === m.id ? { ...d, material: m } : d));
           }}
         />
       )}
