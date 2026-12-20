@@ -23,6 +23,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { AuthService } from '@/modules/auth/auth.service';
 import { TEST_DATABASE_URL } from '../../../test/db-url';
 import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { integrationCall } from '../../../test/integration-client';
 
 type Role = 'admin' | 'operator';
 const PASSWORD = 'clave-de-prueba';
@@ -72,25 +73,24 @@ describe('[int] La ficha del cliente conserva sus notas y su tipo (F27·5)', () 
 
   /** Una cuenta nueva de la tienda: entra a Clientes como estándar de origen web (F13·8). */
   const storeAccount = (externalId: string, email: string, phone = '+54 9 261 555-0000') =>
-    request(app.getHttpServer())
-      .post('/integrations/storefront/v1/customers')
-      .set('Authorization', `Bearer ${storeKey}`)
-      .set('Idempotency-Key', randomUUID())
-      .send({
+    integrationCall(app, 'POST', '/integrations/storefront/v1/customers', {
+      key: storeKey,
+      idempotencyKey: randomUUID(),
+      body: {
         externalId,
         email,
         firstName: 'Ana',
         lastName: 'Prueba',
         phone,
         documentNumber: null,
-      })
-      .expect(201);
+      },
+    }).expect(201);
 
   const stored = (id: string) => prisma.customer.findUniqueOrThrow({ where: { id } });
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     // Igual que main.ts: la autenticación es un guard global.
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
@@ -258,10 +258,14 @@ describe('[int] La ficha del cliente conserva sus notas y su tipo (F27·5)', () 
         customerId: string;
       };
       const access = () =>
-        request(app.getHttpServer())
-          .get('/integrations/storefront/v1/customers/web-bruno/catalog-access')
-          .set('Authorization', `Bearer ${storeKey}`)
-          .expect(200);
+        integrationCall(
+          app,
+          'GET',
+          '/integrations/storefront/v1/customers/web-bruno/catalog-access',
+          {
+            key: storeKey,
+          },
+        ).expect(200);
       expect((await access()).body).toEqual({ enabled: false });
 
       const res = await saveFile('admin', customerId, (v) => ({
