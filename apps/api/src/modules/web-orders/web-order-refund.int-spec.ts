@@ -212,6 +212,58 @@ describe('[int] Reembolsos y contracargos de los pedidos web', () => {
     await post(`/${order.id}/withdrawal/resolve`).send({ reason: 'Otra vez' }).expect(422);
   });
 
+  it('cerrar el arrepentimiento le avisa al sitio, con la nota del taller si la hay (F28·6)', async () => {
+    const resolved = () =>
+      prisma.outboxEvent.findMany({
+        where: { type: 'order.withdrawal_resolved' },
+        orderBy: { createdAt: 'asc' },
+      });
+    const note = 'Te devolvimos el dinero por transferencia el lunes.';
+
+    const withNote = await place('BANK_TRANSFER');
+    await withdraw(withNote.externalId);
+    await post(`/${withNote.id}/withdrawal/resolve`)
+      .send({ reason: 'Se le devolvió la plata', note: 'x'.repeat(1001) })
+      .expect(400);
+    const res = await post(`/${withNote.id}/withdrawal/resolve`)
+      .send({ reason: 'Se le devolvió la plata', note: `  ${note}  ` })
+      .expect(201);
+
+    const [sent] = await resolved();
+    expect(sent!.payload).toEqual({
+      externalId: withNote.externalId,
+      code: res.body.code,
+      note,
+      resolvedAt: res.body.withdrawal.resolvedAt,
+    });
+    // Cómo se resolvió queda en el panel; la nota, también, marcada como del cliente.
+    expect(res.body.events[0].message).toBe(
+      `Arrepentimiento cerrado: Se le devolvió la plata · Nota para el cliente: ${note}`,
+    );
+    const audit = await prisma.auditLog.findFirstOrThrow({
+      where: { entity: 'WebOrder', action: 'withdrawal-resolved', entityId: withNote.id },
+    });
+    expect(audit.after).toMatchObject({ reason: 'Se le devolvió la plata', note });
+
+    // Cerrarlo otra vez no repite el aviso.
+    await post(`/${withNote.id}/withdrawal/resolve`).send({ reason: 'Otra vez' }).expect(422);
+    expect(await resolved()).toHaveLength(1);
+
+    // Sin nota (o en blanco), el aviso va igual, con la nota en null.
+    for (const body of [{}, { note: '   ' }]) {
+      const order = await place('BANK_TRANSFER');
+      await withdraw(order.externalId);
+      await post(`/${order.id}/withdrawal/resolve`)
+        .send({ reason: 'Cambió de idea', ...body })
+        .expect(201);
+      expect((await resolved()).at(-1)!.payload).toMatchObject({
+        externalId: order.externalId,
+        note: null,
+      });
+    }
+    expect(await resolved()).toHaveLength(3);
+  });
+
   it('un aviso de arrepentimiento de un pedido desconocido no falla (F23·3)', async () => {
     expect(await withdraw(randomUUID())).toMatchObject({
       applied: false,

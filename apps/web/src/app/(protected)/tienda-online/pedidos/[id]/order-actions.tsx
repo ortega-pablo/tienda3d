@@ -57,6 +57,7 @@ export function OrderActions({
   const [refundReason, setRefundReason] = useState('');
   const [resolving, setResolving] = useState(false);
   const [resolution, setResolution] = useState('');
+  const [resolutionNote, setResolutionNote] = useState('');
   const { actions } = order;
   const confirmTransfer = canPayments && actions.confirmTransfer;
   const confirmCash = canPayments && actions.confirmCash;
@@ -86,6 +87,7 @@ export function OrderActions({
       setCancelling(false);
       setResolving(false);
       setResolution('');
+      setResolutionNote('');
       closePaying();
       closeRefund();
       router.refresh();
@@ -168,10 +170,13 @@ export function OrderActions({
         open={resolving}
         onOpenChange={(open) => {
           setResolving(open);
-          if (!open) setResolution('');
+          if (!open) {
+            setResolution('');
+            setResolutionNote('');
+          }
         }}
         title="Cerrar el arrepentimiento"
-        description="Para cuando el dinero se devolvió a mano o el cliente cambió de idea. El pedido deja de estar frenado."
+        description="Para cuando el dinero se devolvió a mano o el cliente cambió de idea. El pedido deja de estar frenado y al cliente le llega un mail."
         footer={
           <>
             <Button variant="outline" onClick={() => setResolving(false)} disabled={pending}>
@@ -179,7 +184,14 @@ export function OrderActions({
             </Button>
             <Button
               onClick={() =>
-                run('withdrawal/resolve', { reason: resolution.trim() }, 'Arrepentimiento cerrado.')
+                run(
+                  'withdrawal/resolve',
+                  {
+                    reason: resolution.trim(),
+                    ...(resolutionNote.trim() && { note: resolutionNote.trim() }),
+                  },
+                  'Arrepentimiento cerrado. Le avisamos al cliente.',
+                )
               }
               disabled={pending || resolution.trim().length < 3}
             >
@@ -188,16 +200,30 @@ export function OrderActions({
           </>
         }
       >
-        <div className="space-y-1.5">
-          <Label htmlFor="ped-resolucion">Cómo se resolvió</Label>
-          <Textarea
-            id="ped-resolucion"
-            value={resolution}
-            onChange={(e) => setResolution(e.target.value)}
-            maxLength={500}
-            rows={3}
-            placeholder="Por ejemplo: se le devolvió el efectivo en el taller."
-          />
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="ped-resolucion">Cómo se resolvió (queda en el panel)</Label>
+            <Textarea
+              id="ped-resolucion"
+              value={resolution}
+              onChange={(e) => setResolution(e.target.value)}
+              maxLength={500}
+              rows={3}
+              placeholder="Por ejemplo: se le devolvió el efectivo en el taller."
+            />
+          </div>
+          {/* La nota le llega al cliente por mail y en la página del pedido (F28·6, D38). */}
+          <div className="space-y-1.5">
+            <Label htmlFor="ped-resolucion-nota">Nota para el cliente (opcional)</Label>
+            <Textarea
+              id="ped-resolucion-nota"
+              value={resolutionNote}
+              onChange={(e) => setResolutionNote(e.target.value)}
+              maxLength={1000}
+              rows={3}
+              placeholder="Por ejemplo: te devolvimos el dinero por transferencia el lunes."
+            />
+          </div>
         </div>
       </Dialog>
 
