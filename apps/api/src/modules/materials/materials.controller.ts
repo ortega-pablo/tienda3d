@@ -4,7 +4,6 @@ import {
   Delete,
   ForbiddenException,
   Get,
-  HttpCode,
   Param,
   Patch,
   Post,
@@ -12,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { MaterialType, MaterialUnit } from '@prisma/client';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { AffectsPrices } from '@/common/price-inputs/affects-prices.decorator';
@@ -138,14 +138,14 @@ export class MaterialsController {
     @CurrentUser() user: AccessPayload,
   ) {
     assertCanChangeMargins(body, MATERIAL_COST_FIELDS, canSeeMargins(user));
-    return forUser(await this.materials.update(id, body), user);
+    return forUser(await this.materials.update(id, body, user.sub), user);
   }
 
+  // 200 con lo que pasó: con historia queda inactivo (F27·4).
   @Permissions('material:write')
   @Delete(':id')
-  @HttpCode(204)
-  async remove(@Param('id') id: string): Promise<void> {
-    await this.materials.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AccessPayload): Promise<RemovalResultDto> {
+    return this.materials.remove(id, user.sub);
   }
 
   // Un movimiento de stock es por cantidad: no lleva costo ni toca el precio

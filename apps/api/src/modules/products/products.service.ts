@@ -2,6 +2,14 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { ChannelKind, Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
+import { auditChanges, type AuditSnapshot } from '../audit/audit-changes';
+import { AuditService } from '../audit/audit.service';
+
+/**
+ * Las notas internas de un producto las ven y las editan solo los usuarios
+ * administrativos (`parameter:write`), también en la auditoría.
+ */
+export const PRODUCT_NOTES_PERMISSION = 'parameter:write';
 
 export interface ProductPieceDto {
   id: string;
@@ -125,9 +133,64 @@ export interface ProductInput {
   channels?: ProductChannelInput[];
 }
 
+const byName = <T>(items: T[], name: (item: T) => string) =>
+  [...items].sort((a, b) => name(a).localeCompare(name(b)));
+
+/**
+ * Un producto en la auditoría (F27·8): su ficha, con las notas internas (que la
+ * pantalla muestra solo con `parameter:write`), sus piezas, sus insumos y sus
+ * canales. Los insumos y los canales van por nombre, así releerlos en otro orden
+ * no parece un cambio.
+ */
+function productAuditSnapshot(p: ProductDto): AuditSnapshot {
+  return {
+    name: p.name,
+    sku: p.sku,
+    description: p.description,
+    notes: p.notes ?? null,
+    imageUrl: p.imageUrl,
+    isActive: p.isActive,
+    category: p.categoryName,
+    machine: p.machineName,
+    marketingMonthly: p.marketingMonthly,
+    estimatedUnitsMonth: p.estimatedUnitsMonth,
+    assemblyMinutes: p.assemblyMinutes,
+    managementMinutes: p.managementMinutes,
+    pieces: p.pieces.map((piece) => ({
+      name: piece.name,
+      grams: piece.grams,
+      printMinutes: piece.printMinutes,
+      filament: piece.defaultFilamentName,
+    })),
+    materials: byName(p.materials, (m) => m.materialName).map((m) => ({
+      material: m.materialName,
+      quantity: m.quantity,
+    })),
+    channels: byName(p.channels, (c) => c.channelName).map((c) => ({
+      channel: c.channelName,
+      isEnabled: c.isEnabled,
+      commissionPct: c.commissionPct,
+      notes: c.notes,
+    })),
+  };
+}
+
+/** El producto sin las notas internas, para quien no las ve. */
+function withoutNotes({ notes: _notes, ...product }: ProductDto): ProductDto {
+  return product;
+}
+
+/**
+ * Cada alta, edición (piezas incluidas), archivo, reactivación y borrado de un
+ * producto queda en la auditoría con quién lo hizo y el antes y el después
+ * (F27·8, D39).
+ */
 @Injectable()
 export class ProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async list(): Promise<ProductSummaryDto[]> {
     const products = await this.prisma.product.findMany({
@@ -174,7 +237,7 @@ export class ProductsService {
     return this.toDto(p, includeNotes);
   }
 
-  async create(input: ProductInput, includeNotes = false): Promise<ProductDto> {
+  async create(input: ProductInput, actorId: string, includeNotes = false): Promise<ProductDto> {
     if (!input.machineId) {
       throw new BadRequestException(
         'Asigná la máquina (impresora) en la que se fabrica este producto.',
@@ -233,8 +296,16 @@ export class ProductsService {
         },
       },
     });
+    const created = await this.get(product.id, true);
+    await this.audit.record({
+      actorId,
+      entity: 'Product',
+      entityId: product.id,
+      action: 'create',
+      after: productAuditSnapshot(created),
+    });
     // El creador (si es admin) recibe las notas de vuelta; si no, quedan null.
-    return this.get(product.id, includeNotes);
+    return includeNotes ? created : withoutNotes(created);
   }
 
   /**
@@ -243,9 +314,14 @@ export class ProductsService {
    * no toca sus canales (antes se re-habilitaban Directa y Efectivo, y la
    * tienda online publicaría un canal que se quiso apagar).
    */
-  async update(id: string, input: ProductInput, includeNotes = false): Promise<ProductDto> {
-    const exists = await this.prisma.product.findUnique({ where: { id } });
-    if (!exists) throw new NotFoundException('Producto inexistente');
+  async update(
+    id: string,
+    input: ProductInput,
+    actorId: string,
+    includeNotes = false,
+  ): Promise<ProductDto> {
+    // Con las notas: la auditoría guarda el producto entero.
+    const exists = await this.get(id, true);
     // El SKU es inmutable: se asigna al crear y nunca cambia (incluso si el
     // usuario lo mandara en el payload, lo ignoramos).
 
@@ -346,7 +422,20 @@ export class ProductsService {
         });
       }
     });
-    return this.get(id, includeNotes);
+    const updated = await this.get(id, true);
+    const changes = auditChanges(productAuditSnapshot(exists), productAuditSnapshot(updated), [
+      'name',
+    ]);
+    if (changes) {
+      await this.audit.record({
+        actorId,
+        entity: 'Product',
+        entityId: id,
+        action: 'update',
+        ...changes,
+      });
+    }
+    return includeNotes ? updated : withoutNotes(updated);
   }
 
   /**
@@ -356,24 +445,60 @@ export class ProductsService {
    * vistas del sitio miran si el producto está activo. El aviso al sitio lo
    * manda el recálculo de precios (`@AffectsPrices` en el controller).
    */
-  async setActive(id: string, isActive: boolean, includeNotes = false): Promise<ProductDto> {
-    const exists = await this.prisma.product.findUnique({ where: { id }, select: { id: true } });
+  async setActive(
+    id: string,
+    isActive: boolean,
+    actorId: string,
+    includeNotes = false,
+  ): Promise<ProductDto> {
+    const exists = await this.prisma.product.findUnique({
+      where: { id },
+      select: { id: true, name: true, isActive: true },
+    });
     if (!exists) throw new NotFoundException('Producto inexistente');
     await this.prisma.product.update({ where: { id }, data: { isActive } });
+    if (exists.isActive !== isActive) {
+      await this.audit.record({
+        actorId,
+        entity: 'Product',
+        entityId: id,
+        action: isActive ? 'reactivate' : 'deactivate',
+        before: { name: exists.name, isActive: exists.isActive },
+        after: { name: exists.name, isActive },
+      });
+    }
     return this.get(id, includeNotes);
   }
 
-  async remove(id: string): Promise<void> {
+  /** Con cotizaciones u órdenes de producción no se borra: queda archivado. */
+  async remove(id: string, actorId: string): Promise<void> {
+    const product = await this.get(id, true);
     const usedInQuotes = await this.prisma.quoteItem.count({ where: { productId: id } });
     const usedInProduction = await this.prisma.productionOrder.count({
       where: { productId: id },
     });
     if (usedInQuotes > 0 || usedInProduction > 0) {
       await this.prisma.product.update({ where: { id }, data: { isActive: false } });
+      await this.audit.record({
+        actorId,
+        entity: 'Product',
+        entityId: id,
+        action: 'deactivate',
+        before: { name: product.name, isActive: product.isActive },
+        after: { name: product.name, isActive: false },
+      });
       return;
     }
     await this.prisma.product.delete({ where: { id } }).catch(() => {
       throw new NotFoundException('Producto inexistente');
+    });
+    await this.audit.record({
+      actorId,
+      entity: 'Product',
+      entityId: id,
+      action: 'delete',
+      before: productAuditSnapshot(product),
+      after: null,
     });
   }
 

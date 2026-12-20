@@ -66,7 +66,7 @@ export interface CustomerWithRelations extends CustomerLite {
 export interface MonthlyCloseSummaryDto {
   /** Primer día del mes que se cerró (UTC). */
   closedMonth: string;
-  /** Compromisos evaluados: los de los clientes activos con compromiso mensual. */
+  /** Compromisos evaluados: los de los mayoristas activos con compromiso mensual (F27·6). */
   evaluatedCommitments: number;
   /** Compromisos suspendidos en este cierre (los que ya estaban, no cuentan). */
   suspendedCommitments: number;

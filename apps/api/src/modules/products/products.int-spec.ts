@@ -50,7 +50,7 @@ describe('[int] Editar un producto', () => {
   it('un producto archivado sigue archivado si el payload no trae isActive', async () => {
     await prisma.product.update({ where: { id: fx.productId }, data: { isActive: false } });
 
-    await service.update(fx.productId, payload());
+    await service.update(fx.productId, payload(), fx.userId);
 
     const product = await prisma.product.findUniqueOrThrow({ where: { id: fx.productId } });
     expect(product.isActive).toBe(false);
@@ -65,7 +65,7 @@ describe('[int] Editar un producto', () => {
       data: { isEnabled: false },
     });
 
-    await service.update(fx.productId, payload());
+    await service.update(fx.productId, payload(), fx.userId);
 
     const link = await prisma.productChannel.findUniqueOrThrow({
       where: { productId_channelId: { productId: fx.productId, channelId: fx.channelId } },
@@ -150,6 +150,7 @@ describe('[int] Piezas al editar un producto', () => {
           defaultFilamentId: fx.filamentId,
         },
       ]),
+      fx.userId,
     );
 
     expect(result.pieces).toHaveLength(1);
@@ -171,6 +172,7 @@ describe('[int] Piezas al editar un producto', () => {
         },
         { name: 'Tapa', grams: 10, printMinutes: 20, defaultFilamentId: fx.filamentId },
       ]),
+      fx.userId,
     );
     const tapa = conTapa.pieces.find((p) => p.name === 'Tapa')!;
 
@@ -185,6 +187,7 @@ describe('[int] Piezas al editar un producto', () => {
           defaultFilamentId: fx.filamentId,
         },
       ]),
+      fx.userId,
     );
 
     expect(sinCuerpo.pieces.map((p) => p.id)).toEqual([tapa.id]);
@@ -216,6 +219,7 @@ describe('[int] Piezas al editar un producto', () => {
           defaultFilamentId: fx.filamentId,
         },
       ]),
+      fx.userId,
     );
 
     expect(result.pieces[0]!.id).not.toBe(ajena.id);

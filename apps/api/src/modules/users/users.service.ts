@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { auditChanges, type AuditSnapshot } from '@/modules/audit/audit-changes';
 import { AuditService } from '@/modules/audit/audit.service';
 import { SessionUsers } from '../auth/session-users';
 import { temporaryPasswordWrites } from './temporary-password';
@@ -33,6 +34,14 @@ const LIST_SELECT = {
 } as const;
 
 /**
+ * Cómo queda un usuario en la auditoría (F27·8): sus datos, el nombre de su rol
+ * y si está activo. Nunca la contraseña, su hash ni las sesiones.
+ */
+function auditSnapshot(user: UserListItem): AuditSnapshot {
+  return { email: user.email, name: user.name, role: user.role.name, isActive: user.isActive };
+}
+
+/**
  * La base guarda el último bloqueo aunque haya vencido (lo limpia el próximo
  * login correcto): la lista solo muestra el que sigue en pie.
  */
@@ -62,12 +71,15 @@ export class UsersService {
     return users.map((user) => toListItem(user, now));
   }
 
-  async create(input: {
-    email: string;
-    name: string;
-    password: string;
-    roleId: string;
-  }): Promise<UserListItem> {
+  async create(
+    input: {
+      email: string;
+      name: string;
+      password: string;
+      roleId: string;
+    },
+    actorId: string,
+  ): Promise<UserListItem> {
     const exists = await this.prisma.user.findUnique({ where: { email: input.email } });
     if (exists) throw new ConflictException('Email ya registrado');
 
@@ -85,17 +97,32 @@ export class UsersService {
       select: LIST_SELECT,
     });
     this.sessionUsers.clear();
+    // El alta queda sin la contraseña inicial.
+    await this.audit.record({
+      actorId,
+      entity: 'User',
+      entityId: user.id,
+      action: 'create',
+      after: auditSnapshot(user),
+    });
     return toListItem(user);
   }
 
+  /**
+   * Cambia el nombre, el rol o si está activo. Queda en la auditoría lo que
+   * cambió, con el antes y el después (F27·8).
+   */
   async update(
     id: string,
     input: { name?: string; roleId?: string; isActive?: boolean },
+    actorId: string,
   ): Promise<UserListItem> {
     if (input.roleId) {
       const role = await this.prisma.role.findUnique({ where: { id: input.roleId } });
       if (!role) throw new NotFoundException('Rol inexistente');
     }
+    const before = await this.prisma.user.findUnique({ where: { id }, select: LIST_SELECT });
+    if (!before) throw new NotFoundException('Usuario inexistente');
     const user = await this.prisma.user
       .update({
         where: { id },
@@ -113,6 +140,16 @@ export class UsersService {
       });
     }
     this.sessionUsers.clear();
+    const changes = auditChanges(auditSnapshot(before), auditSnapshot(user), ['email']);
+    if (changes) {
+      await this.audit.record({
+        actorId,
+        entity: 'User',
+        entityId: id,
+        action: 'update',
+        ...changes,
+      });
+    }
     return toListItem(user);
   }
 

@@ -55,7 +55,7 @@ export function MonthlyCloseButton() {
       description: (
         <div className="space-y-2">
           <p>
-            Revisa los compromisos mensuales de los clientes activos. A quien no llegó a lo
+            Revisa los compromisos mensuales de los mayoristas activos. A quien no llegó a lo
             comprometido en una categoría <strong>le suspende el mayoreo</strong> de esa categoría:
             paga el precio público hasta que alguien lo reactive desde su ficha.
           </p>
@@ -118,7 +118,7 @@ export function MonthlyCloseButton() {
 
             {summary.evaluatedCommitments === 0 && (
               <p className="text-muted-foreground">
-                Ningún cliente activo tiene compromiso mensual: no había nada que revisar.
+                Ningún mayorista activo tiene compromiso mensual: no había nada que revisar.
               </p>
             )}
 

@@ -14,6 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CustomerType } from '@prisma/client';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
@@ -215,7 +216,7 @@ export class CustomersController {
     @Body(ZodValidation(customerInputSchema)) body: z.infer<typeof customerInputSchema>,
     @CurrentUser() user: AccessPayload,
   ) {
-    const { id } = await this.write.create(body, canStoreCatalog(user));
+    const { id } = await this.write.create(body, canStoreCatalog(user), user.sub);
     return forUser(await this.customers.getDetail(id), user);
   }
 
@@ -226,15 +227,15 @@ export class CustomersController {
     @Body(ZodValidation(customerUpdateSchema)) body: z.infer<typeof customerUpdateSchema>,
     @CurrentUser() user: AccessPayload,
   ) {
-    await this.write.update(id, body, canStoreCatalog(user));
+    await this.write.update(id, body, canStoreCatalog(user), user.sub);
     return forUser(await this.customers.getDetail(id), user);
   }
 
+  // 200 con lo que pasó: con cotizaciones queda inactivo (F27·4).
   @Permissions('customer:write')
   @Delete(':id')
-  @HttpCode(204)
-  async remove(@Param('id') id: string): Promise<void> {
-    await this.write.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AccessPayload): Promise<RemovalResultDto> {
+    return this.write.remove(id, user.sub);
   }
 
   // ---------- Escritura: commitments ----------
@@ -246,7 +247,7 @@ export class CustomersController {
     @Body(ZodValidation(commitmentInputSchema)) body: z.infer<typeof commitmentInputSchema>,
     @CurrentUser() user: AccessPayload,
   ) {
-    await this.write.upsertCommitment(id, body);
+    await this.write.upsertCommitment(id, body, user.sub);
     return forUser(await this.customers.getDetail(id), user);
   }
 
@@ -256,8 +257,9 @@ export class CustomersController {
   async removeCommitment(
     @Param('id') id: string,
     @Param('commitmentId') commitmentId: string,
+    @CurrentUser() user: AccessPayload,
   ): Promise<void> {
-    await this.write.removeCommitment(id, commitmentId);
+    await this.write.removeCommitment(id, commitmentId, user.sub);
   }
 
   @Permissions('customer:write')
@@ -268,7 +270,7 @@ export class CustomersController {
     @Body(ZodValidation(suspensionInputSchema)) body: z.infer<typeof suspensionInputSchema>,
     @CurrentUser() user: AccessPayload,
   ) {
-    await this.write.toggleSuspension(id, commitmentId, body.suspend);
+    await this.write.toggleSuspension(id, commitmentId, body.suspend, user.sub);
     return forUser(await this.customers.getDetail(id), user);
   }
 
@@ -285,7 +287,7 @@ export class CustomersController {
     @CurrentUser() user: AccessPayload,
   ) {
     assertCanChangeMargins(body, ['customMarkupPct'], canSeeMargins(user));
-    await this.write.upsertProduct(id, body);
+    await this.write.upsertProduct(id, body, user.sub);
     return forUser(await this.customers.getDetail(id), user);
   }
 
@@ -295,7 +297,8 @@ export class CustomersController {
   async removeProduct(
     @Param('id') id: string,
     @Param('productId') productId: string,
+    @CurrentUser() user: AccessPayload,
   ): Promise<void> {
-    await this.write.removeProduct(id, productId);
+    await this.write.removeProduct(id, productId, user.sub);
   }
 }

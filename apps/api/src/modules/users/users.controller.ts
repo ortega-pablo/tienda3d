@@ -34,8 +34,11 @@ export class UsersController {
 
   @Permissions('user:manage')
   @Post()
-  create(@Body(ZodValidation(createSchema)) body: z.infer<typeof createSchema>) {
-    return this.users.create(body);
+  create(
+    @Body(ZodValidation(createSchema)) body: z.infer<typeof createSchema>,
+    @CurrentUser() actor: AccessPayload,
+  ) {
+    return this.users.create(body, actor.sub);
   }
 
   @Permissions('user:manage')
@@ -43,8 +46,9 @@ export class UsersController {
   update(
     @Param('id') id: string,
     @Body(ZodValidation(updateSchema)) body: z.infer<typeof updateSchema>,
+    @CurrentUser() actor: AccessPayload,
   ) {
-    return this.users.update(id, body);
+    return this.users.update(id, body, actor.sub);
   }
 
   /** "Poner contraseña temporal" (F26·1, D31): obliga a cambiarla al entrar. */

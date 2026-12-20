@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { CustomerSuspensionReason } from '@prisma/client';
+import { CustomerSuspensionReason, CustomerType } from '@prisma/client';
 import { AuditService } from '@/modules/audit/audit.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AR_TIMEZONE, addBusinessMonths, startOfBusinessMonth } from '@/common/utils/date';
@@ -10,7 +10,7 @@ export interface MonthlyCloseSummary {
   closedMonth: string;
   /** Mes nuevo que arranca. */
   newMonth: string;
-  /** Cantidad de commitments evaluados (con monthlyCommitmentQty != null). */
+  /** Commitments evaluados: los de los mayoristas activos con monthlyCommitmentQty != null. */
   evaluatedCommitments: number;
   /** Commitments suspendidos por incumplimiento. */
   suspendedCommitments: number;
@@ -32,7 +32,8 @@ export interface MonthlyCloseSummary {
 /**
  * Cron mensual: cierra el mes anterior y arranca el nuevo.
  *
- * Para cada CustomerCategoryCommitment con monthlyCommitmentQty:
+ * Para cada CustomerCategoryCommitment con monthlyCommitmentQty de un mayorista
+ * activo (los de un cliente que dejó de ser mayorista no valen, F27·6):
  *   1. Lee el CustomerMonthlyVolume del mes recién cerrado.
  *   2. Si el cliente no llegó al compromiso:
  *      - Marca el row como unfulfilled.
@@ -81,7 +82,7 @@ export class CustomerCronService {
 
     const commitments = await this.prisma.customerCategoryCommitment.findMany({
       where: {
-        customer: { isActive: true },
+        customer: { isActive: true, type: CustomerType.WHOLESALE },
         monthlyCommitmentQty: { not: null },
       },
       include: {
