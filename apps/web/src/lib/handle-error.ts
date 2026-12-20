@@ -1,7 +1,8 @@
 'use client';
 
 import { toast } from 'sonner';
-import { ApiError, type ApiErrorCode } from './api-client';
+import { API_ERROR_MESSAGES } from '@tienda3d/shared';
+import { ApiError } from './api-client';
 
 interface HandleErrorOptions {
   /** Sobreescribe el mensaje genérico que muestra el toast. */
@@ -10,19 +11,12 @@ interface HandleErrorOptions {
   toast?: boolean;
 }
 
-/** Default human-friendly message per error code (Spanish). */
-const CODE_MESSAGES: Record<ApiErrorCode, string> = {
-  VALIDATION: 'Algunos campos no son válidos. Revisalos e intentá de nuevo.',
-  CONFLICT: 'La operación entra en conflicto con datos existentes.',
-  NOT_FOUND: 'No se encontró el recurso solicitado.',
-  BAD_REQUEST: 'La solicitud tiene datos inválidos.',
-  UNAUTHORIZED: 'Tu sesión expiró. Iniciá sesión de nuevo.',
-  FORBIDDEN: 'No tenés permisos para esta acción.',
-  RATE_LIMIT: 'Demasiadas solicitudes. Esperá unos segundos e intentá de nuevo.',
-  PAYLOAD_TOO_LARGE: 'El archivo o los datos enviados son demasiado grandes.',
-  INTERNAL: 'Ocurrió un error interno. Volvé a intentar; si persiste, avisá al equipo.',
-  NETWORK: 'No se pudo conectar al servidor. Revisá tu conexión.',
-};
+/**
+ * El mensaje por defecto de cada código vive en `@tienda3d/shared`
+ * (`API_ERROR_MESSAGES`): lo usa `apiErrorFromResponse` cuando la respuesta no
+ * trae uno de la API (F27·10).
+ */
+const CODE_MESSAGES = API_ERROR_MESSAGES;
 
 /**
  * Centralized error handler for client-side fetches. Always returns the

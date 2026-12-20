@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { clientIpFromForwardedFor } from '@tienda3d/shared';
 
 const API_BASE = process.env.API_INTERNAL_URL ?? 'http://api:3001';
 const HOP_BY_HOP = new Set([
@@ -15,15 +16,14 @@ const HOP_BY_HOP = new Set([
 ]);
 
 /**
- * Cabeceras de reenvío que NUNCA se propagan desde el cliente.
+ * Cabeceras de reenvío que NUNCA se propagan tal como llegan.
  *
  * `fetch` de Node no agrega su propio `x-forwarded-for`, así que el valor que
- * mandaba el navegador llegaba tal cual a Express — que corre con
- * `trust proxy: 1` y lo toma como `req.ip`. Resultado: rotando esta cabecera se
- * evadía el límite de 10 intentos/minuto de /auth/login.
- *
- * Si algún día se pone un nginx o un ALB delante, es ESE proxy el que debe
- * setearlas, y recién ahí `trust proxy` vuelve a tener sentido.
+ * mandaba el navegador llegaba tal cual a Express, que lo toma como `req.ip`:
+ * rotándolo se evadía el límite de 10 intentos por minuto de /auth/login. En su
+ * lugar el panel manda solo la IP de quien entra (F27·10), la última entrada
+ * del `x-forwarded-for` que puso Caddy (`clientIpFromForwardedFor`); la API la
+ * acepta solo de un salto de la red interna (`trustInternalProxy`).
  */
 const CLIENT_SPOOFABLE = new Set([
   'x-forwarded-for',
@@ -53,6 +53,9 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   // Id para seguir el request en los logs de la API. Si el navegador (o un
   // proxy delante) no manda uno, lo genera el panel. La API lo valida.
   if (!headers.has('x-request-id')) headers.set('x-request-id', crypto.randomUUID());
+  // El límite por IP de la API cuenta a quien entra, no al contenedor del panel.
+  const clientIp = clientIpFromForwardedFor(req.headers.get('x-forwarded-for'));
+  if (clientIp) headers.set('x-forwarded-for', clientIp);
 
   const init: RequestInit = {
     method: req.method,
