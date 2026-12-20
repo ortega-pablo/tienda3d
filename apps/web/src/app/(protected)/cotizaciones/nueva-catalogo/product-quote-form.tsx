@@ -6,6 +6,7 @@ import { Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import { PricingWarnings } from '@/components/pricing-warnings';
+import { useHasPermission } from '@/components/user-provider';
 import { handleApiError } from '@/lib/handle-error';
 import { formatMoney } from '@/lib/format';
 import { Button } from '@/components/ui/button';
@@ -60,9 +61,10 @@ export interface ProductQuoteInitialState {
 }
 
 interface ItemPreview {
-  unitCost: number;
+  /** El costo y la ganancia llegan solo con "Ver costos y márgenes" (F25·7). */
+  unitCost?: number;
   unitPrice: number;
-  unitProfit: number;
+  unitProfit?: number;
   lineTotal: number;
   /** Avisos del motor: filamento sin precio, comisión faltante, etc. */
   warnings?: string[];
@@ -521,6 +523,8 @@ function Field({
 }
 
 function PreviewLine({ result }: { result: ItemPreview | 'loading' | 'error' | undefined }) {
+  // La ganancia pide "Ver costos y márgenes" (F25·7).
+  const canSeeMargins = useHasPermission()('pricing:margins:read');
   if (!result) return <span className="text-xs text-muted-foreground">Sin calcular</span>;
   if (result === 'loading')
     return <span className="text-xs text-muted-foreground">Calculando…</span>;
@@ -530,12 +534,14 @@ function PreviewLine({ result }: { result: ItemPreview | 'loading' | 'error' | u
     <div className="text-right text-sm">
       <div className="font-mono font-semibold">{formatMoney(result.lineTotal)}</div>
       <div className="text-xs text-muted-foreground">unit. {formatMoney(result.unitPrice)}</div>
-      <div
-        className="text-xs text-emerald-700 dark:text-emerald-300"
-        title="Ganancia de bolsillo por unidad."
-      >
-        ganancia {formatMoney(result.unitProfit)}
-      </div>
+      {canSeeMargins && result.unitProfit != null && (
+        <div
+          className="text-xs text-emerald-700 dark:text-emerald-300"
+          title="Ganancia de bolsillo por unidad."
+        >
+          ganancia {formatMoney(result.unitProfit)}
+        </div>
+      )}
       <PricingWarnings warnings={result.warnings} className="mt-1 text-left" />
     </div>
   );

@@ -20,6 +20,16 @@ export interface DashboardKpis {
   stockValue: number;
 }
 
+/**
+ * El tablero sin el costo de las producciones del mes, para quien no tiene "Ver
+ * costos y márgenes" (F25·7, D26): ve cuántas órdenes hubo.
+ */
+export function dashboardWithoutMargins(
+  kpis: DashboardKpis,
+): Omit<DashboardKpis, 'productionsThisMonth'> & { productionsThisMonth: { count: number } } {
+  return { ...kpis, productionsThisMonth: { count: kpis.productionsThisMonth.count } };
+}
+
 @Injectable()
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}

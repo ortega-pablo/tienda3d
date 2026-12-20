@@ -20,6 +20,8 @@ const STORE_URL = process.env.STORE_PUBLIC_URL ?? 'http://tienda.localhost';
 export default async function ProductDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requirePermission('product:read');
   const seesStore = hasPermission(user, 'ecommerce:read');
+  // El costeo pide "Ver costos y márgenes" (F25·7): sin él, la API da 403.
+  const canSeeMargins = hasPermission(user, 'pricing:margins:read');
   const { id } = await params;
 
   let product: ProductDto;
@@ -32,7 +34,9 @@ export default async function ProductDetailPage({ params }: { params: Promise<{ 
 
   const [materials, cost, prices, channels, machines, categories] = await Promise.all([
     api<MaterialLite[]>('/materials'),
-    api<CostingResult>(`/products/${id}/cost`).catch(() => null),
+    canSeeMargins
+      ? api<CostingResult>(`/products/${id}/cost`).catch(() => null)
+      : Promise.resolve(null),
     api<ProductPricesResponse>(`/products/${id}/prices`).catch(() => null),
     api<ChannelLite[]>('/channels'),
     api<MachineLite[]>('/machines'),
