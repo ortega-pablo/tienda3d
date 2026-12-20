@@ -22,9 +22,9 @@ export default async function NewQuoteChooserPage() {
               </div>
               <CardTitle className="group-hover:text-primary">Cotización de catálogo</CardTitle>
               <CardDescription>
-                Cotizá uno o varios productos guardados en el sistema. Aplica las reglas del
-                cliente seleccionado (tiers, flags, custom markup) y permite cambiar colores
-                de filamento por pieza. Código <span className="font-mono">Q-…</span>
+                Cotizá uno o varios productos guardados en el sistema. Aplica las reglas del cliente
+                seleccionado (tiers, flags, custom markup) y permite cambiar colores de filamento
+                por pieza. Código <span className="font-mono">Q-…</span>
               </CardDescription>
             </CardHeader>
           </Card>
@@ -38,9 +38,9 @@ export default async function NewQuoteChooserPage() {
               </div>
               <CardTitle className="group-hover:text-accent">Cotización a medida</CardTitle>
               <CardDescription>
-                Para piezas personalizadas que no están en el catálogo. Cargás material, gramos,
-                tiempo y filamento de cada componente y obtenés precio. Código{' '}
-                <span className="font-mono">R-…</span>
+                Para piezas personalizadas que no están en el catálogo, y para servicios como un
+                diseño o una reparación. Cargás material, gramos, tiempo y filamento de cada
+                componente y obtenés precio. Código <span className="font-mono">R-…</span>
               </CardDescription>
             </CardHeader>
           </Card>
