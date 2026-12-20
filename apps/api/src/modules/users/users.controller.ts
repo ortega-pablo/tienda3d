@@ -58,4 +58,11 @@ export class UsersController {
     await this.users.setTemporaryPassword(id, body.password, actor.sub);
     return { ok: true };
   }
+
+  /** "Desbloquear" (F26·3): quien se equivocó la contraseña 8 veces entra sin esperar. */
+  @Permissions('user:manage')
+  @Patch(':id/unlock')
+  unlock(@Param('id') id: string, @CurrentUser() actor: AccessPayload) {
+    return this.users.unlock(id, actor.sub);
+  }
 }
