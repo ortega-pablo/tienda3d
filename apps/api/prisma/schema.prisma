@@ -1237,6 +1237,8 @@ model WebPriceHistory {
 /// Condiciones de venta de la tienda. Fila única (id = 1).
 model EcommerceSettings {
   id                       Int      @id @default(1)
+  /// Envío a domicilio (F28·1, D35): prendido y sin tarifa, es "a coordinar".
+  shippingEnabled          Boolean  @default(true)
   shippingFlatRate         Decimal? @db.Decimal(14, 2)
   freeShippingFrom         Decimal? @db.Decimal(14, 2)
   pickupEnabled            Boolean  @default(true)

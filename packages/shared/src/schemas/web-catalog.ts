@@ -177,7 +177,9 @@ const moneySchema = z
  */
 export const ecommerceSettingsSchema = z
   .object({
-    /** Envío con tarifa plana; null = no se ofrece envío. */
+    /** Se ofrece envío a domicilio (F28·1, D35). */
+    shippingEnabled: z.boolean(),
+    /** Tarifa plana del envío; null = a coordinar con el cliente después de la compra. */
     shippingFlatRate: moneySchema.nullable(),
     /** Desde este total el envío es gratis; null = nunca. */
     freeShippingFrom: moneySchema.nullable(),
@@ -186,7 +188,7 @@ export const ecommerceSettingsSchema = z
     notificationEmail: z.union([z.literal(''), z.string().trim().email('Email inválido').max(254)]),
   })
   .strict()
-  .refine((s) => s.pickupEnabled || s.shippingFlatRate !== null, {
+  .refine((s) => s.pickupEnabled || s.shippingEnabled, {
     path: ['pickupEnabled'],
     message: 'La tienda tiene que ofrecer retiro o envío.',
   });

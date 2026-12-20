@@ -181,6 +181,8 @@ export interface WebPublishChecklistDto {
 }
 
 export interface EcommerceSettingsDto {
+  /** Se ofrece envío a domicilio; sin tarifa, a coordinar (F28·1). */
+  shippingEnabled: boolean;
   shippingFlatRate: number | null;
   freeShippingFrom: number | null;
   pickupEnabled: boolean;

@@ -97,6 +97,7 @@ describe('[int] Outbox de avisos al sitio', () => {
   const saveSettings = () =>
     moduleRef.get(WebSettingsService).save(
       {
+        shippingEnabled: true,
         shippingFlatRate: 4500,
         freeShippingFrom: null,
         pickupEnabled: true,
