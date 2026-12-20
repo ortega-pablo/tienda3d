@@ -1,11 +1,11 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule, RequestMethod } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { validateEnv } from './common/config/env.schema';
-import { requestId } from './common/logging/request-id';
+import { requestContext, requestId } from './common/logging/request-id';
 import { tooManyAttemptsMessage } from './common/security/rate-limit';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { StorageModule } from './common/storage/storage.module';
@@ -102,4 +102,10 @@ import { InboundEventsModule } from './modules/inbound-events/inbound-events.mod
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    // El request en curso, para que el outbox guarde su id con cada aviso al
+    // sitio (F29·2, ver common/logging/request-id.ts).
+    consumer.apply(requestContext).forRoutes({ path: '*', method: RequestMethod.ALL });
+  }
+}

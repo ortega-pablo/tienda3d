@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
+import type { OutboxEvent } from '@prisma/client';
 import { signEvent } from '@/common/integration-auth/event-signature';
+import { REQUEST_ID_HEADER } from '@/common/logging/request-id';
 import { PrismaService } from '@/common/prisma/prisma.service';
 
 /** Adónde y con qué secreto se entregan los avisos. Sin secreto, quedan pendientes. */
@@ -28,7 +30,8 @@ export function retryDelayMs(attempts: number): number {
  * 15 s, en orden, con backoff y el último error guardado. El sitio deduplica por
  * `X-TP-Event-Id`, así que reintentar no duplica efectos. Un aviso nuevo
  * despierta el despacho enseguida (`soon`), para que un cambio del panel se vea
- * en la tienda en segundos (F11·6).
+ * en la tienda en segundos (F11·6). Cada aviso lleva en `X-Request-Id` el id del
+ * request que lo originó, o el suyo si nació de una tarea programada (F29·2).
  */
 @Injectable()
 export class OutboxDispatcher {
@@ -111,7 +114,7 @@ export class OutboxDispatcher {
       take: BATCH,
     });
     for (const event of due) {
-      const error = await this.send(event.id, event.type, event.payload, now);
+      const error = await this.send(event, now);
       if (!error) {
         await this.prisma.outboxEvent.update({
           where: { id: event.id },
@@ -142,21 +145,21 @@ export class OutboxDispatcher {
     return result;
   }
 
-  /** Manda un aviso; devuelve el error o null si el sitio lo aceptó (2xx). */
-  private async send(
-    id: string,
-    type: string,
-    payload: unknown,
-    now: Date,
-  ): Promise<string | null> {
-    const body = JSON.stringify({ event: type, ...(payload as object) });
+  /**
+   * Manda un aviso; devuelve el error o null si el sitio lo aceptó (2xx). El
+   * `X-Request-Id` no entra en la firma, como `X-TP-Event-Id`: es para los logs y
+   * no cambia lo que hace el aviso; el sitio lo valida antes de usarlo.
+   */
+  private async send(event: OutboxEvent, now: Date): Promise<string | null> {
+    const body = JSON.stringify({ event: event.type, ...(event.payload as object) });
     const timestamp = Math.floor(now.getTime() / 1000);
     try {
       const res = await fetch(this.target.url, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-tp-event-id': id,
+          'x-tp-event-id': event.id,
+          [REQUEST_ID_HEADER]: event.requestId ?? event.id,
           'x-tp-timestamp': String(timestamp),
           'x-tp-signature': signEvent(this.target.secret!, timestamp, body),
         },

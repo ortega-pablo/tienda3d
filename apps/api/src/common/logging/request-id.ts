@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -17,4 +18,26 @@ export function requestId(req: IncomingMessage, res: ServerResponse): string {
   const id = typeof incoming === 'string' && VALID_ID.test(incoming) ? incoming : randomUUID();
   res.setHeader(REQUEST_ID_HEADER, id);
   return id;
+}
+
+/** El request que se está atendiendo, para lo que corre mientras tanto (F29·2). */
+const current = new AsyncLocalStorage<IncomingMessage & { id?: unknown }>();
+
+/**
+ * Middleware de toda la API (AppModule): deja a mano el request en curso.
+ * Guarda el request y no el id porque el id se lo pone pino-http (`req.id`, con
+ * `requestId`) en su propio middleware, que puede correr antes o después.
+ */
+export function requestContext(req: IncomingMessage, _res: ServerResponse, next: () => void): void {
+  current.run(req, next);
+}
+
+/**
+ * El id del request HTTP en curso: el de sus logs (`req.id`) y el que devuelve
+ * en `x-request-id`. Null fuera de un request, como en las tareas programadas.
+ * El outbox lo guarda con cada aviso, que lo lleva al sitio (F29·2).
+ */
+export function currentRequestId(): string | null {
+  const id = current.getStore()?.id;
+  return typeof id === 'string' ? id : null;
 }
