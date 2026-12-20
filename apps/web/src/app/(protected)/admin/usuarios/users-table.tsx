@@ -2,9 +2,13 @@
 
 import { useCallback, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { Pencil } from 'lucide-react';
+import { toast } from 'sonner';
 import { api, ApiError } from '@/lib/api-client';
+import { formatDateTime } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { useCurrentUser, useHasPermission } from '@/components/user-provider';
+import { RenameUserDialog } from './rename-user-dialog';
 import { TemporaryPasswordDialog } from './temporary-password-dialog';
 
 interface UserListItem {
@@ -13,12 +17,20 @@ interface UserListItem {
   name: string;
   isActive: boolean;
   mustChangePassword: boolean;
+  /** Hasta cuándo no puede entrar por equivocarse la contraseña; `null` si puede (F26·3). */
+  lockedUntil: string | null;
   role: { id: string; name: string };
   createdAt: string;
 }
 interface RoleSummary {
   id: string;
   name: string;
+}
+
+/** "Bloqueado hasta las 14:32": el bloqueo dura 15 minutos, así que alcanza con la hora. */
+function lockedLabel(lockedUntil: string): string {
+  const time = formatDateTime(lockedUntil, { hour: '2-digit', minute: '2-digit' });
+  return `Bloqueado hasta ${time.startsWith('01:') ? 'la' : 'las'} ${time}`;
 }
 
 export function UsersTable({ users, roles }: { users: UserListItem[]; roles: RoleSummary[] }) {
@@ -30,6 +42,8 @@ export function UsersTable({ users, roles }: { users: UserListItem[]; roles: Rol
   const [error, setError] = useState<string | null>(null);
   const [temporaryFor, setTemporaryFor] = useState<UserListItem | null>(null);
   const closeTemporary = useCallback(() => setTemporaryFor(null), []);
+  const [renameFor, setRenameFor] = useState<UserListItem | null>(null);
+  const closeRename = useCallback(() => setRenameFor(null), []);
 
   const updateUser = async (id: string, data: Partial<{ roleId: string; isActive: boolean }>) => {
     setError(null);
@@ -38,6 +52,18 @@ export function UsersTable({ users, roles }: { users: UserListItem[]; roles: Rol
       startTransition(() => router.refresh());
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Error al guardar');
+    }
+  };
+
+  /** Borra los intentos fallidos y el bloqueo: entra ya, sin esperar (F26·3). */
+  const unlockUser = async (user: UserListItem) => {
+    setError(null);
+    try {
+      await api(`/users/${user.id}/unlock`, { method: 'PATCH' });
+      toast.success(`Listo: ${user.name} ya puede entrar.`);
+      startTransition(() => router.refresh());
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'No se pudo desbloquear');
     }
   };
 
@@ -61,7 +87,24 @@ export function UsersTable({ users, roles }: { users: UserListItem[]; roles: Rol
         <tbody className="divide-y">
           {users.map((u) => (
             <tr key={u.id} className="align-middle">
-              <td className="py-3 pr-4 font-medium">{u.name}</td>
+              <td className="py-3 pr-4 font-medium">
+                <span className="inline-flex items-center gap-1">
+                  {u.name}
+                  {canManage && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-muted-foreground"
+                      disabled={pending}
+                      onClick={() => setRenameFor(u)}
+                      aria-label={`Cambiar el nombre de ${u.name}`}
+                      title="Cambiar el nombre"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </span>
+              </td>
               <td className="py-3 pr-4 text-muted-foreground">{u.email}</td>
               <td className="py-3 pr-4">
                 {canManage ? (
@@ -99,8 +142,26 @@ export function UsersTable({ users, roles }: { users: UserListItem[]; roles: Rol
                     Contraseña temporal
                   </span>
                 )}
+                {u.lockedUntil && (
+                  <span
+                    className="ml-2 inline-flex whitespace-nowrap rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive"
+                    title="Se equivocó la contraseña 8 veces seguidas: hasta esa hora no puede entrar"
+                  >
+                    {lockedLabel(u.lockedUntil)}
+                  </span>
+                )}
               </td>
               <td className="py-3 text-right whitespace-nowrap">
+                {canManage && u.lockedUntil && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={pending}
+                    onClick={() => unlockUser(u)}
+                  >
+                    Desbloquear
+                  </Button>
+                )}
                 {/* La propia se cambia desde Mi perfil, con la actual. */}
                 {canManage && u.id !== me.id && (
                   <Button
@@ -128,6 +189,7 @@ export function UsersTable({ users, roles }: { users: UserListItem[]; roles: Rol
         </tbody>
       </table>
       {temporaryFor && <TemporaryPasswordDialog user={temporaryFor} onClose={closeTemporary} />}
+      {renameFor && <RenameUserDialog user={renameFor} onClose={closeRename} />}
     </div>
   );
 }

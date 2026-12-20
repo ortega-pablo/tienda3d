@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { MonthlyCloseButton } from './monthly-close-button';
 import { TYPE_LABEL, type CustomerListItem, type CustomerSource, type CustomerType } from './types';
 
 /** Origen (F13·8): los compradores de la tienda online entran solos como "Web". */
@@ -24,9 +25,11 @@ const FILTER_OPTIONS: Array<{ key: CustomerType | 'ALL'; label: string }> = [
 export function CustomersList({
   customers,
   canWrite,
+  canRunMonthlyClose,
 }: {
   customers: CustomerListItem[];
   canWrite: boolean;
+  canRunMonthlyClose: boolean;
 }) {
   const [filter, setFilter] = useState<CustomerType | 'ALL'>('ALL');
   const [source, setSource] = useState<CustomerSource | 'ALL'>('ALL');
@@ -55,13 +58,18 @@ export function CustomersList({
             web), que entran solos. Los ocasionales del taller van como walk-in en la cotización.
           </p>
         </div>
-        {canWrite && (
-          <Button asChild>
-            <Link href="/clientes/nuevo">
-              <Plus className="h-4 w-4" />
-              Nuevo cliente
-            </Link>
-          </Button>
+        {(canWrite || canRunMonthlyClose) && (
+          <div className="flex flex-wrap gap-2">
+            {canRunMonthlyClose && <MonthlyCloseButton />}
+            {canWrite && (
+              <Button asChild>
+                <Link href="/clientes/nuevo">
+                  <Plus className="h-4 w-4" />
+                  Nuevo cliente
+                </Link>
+              </Button>
+            )}
+          </div>
         )}
       </header>
 

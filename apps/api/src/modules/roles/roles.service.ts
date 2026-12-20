@@ -73,8 +73,17 @@ export class RolesService {
   ): Promise<RoleDto> {
     const role = await this.prisma.role.findUnique({ where: { id } });
     if (!role) throw new NotFoundException('Rol inexistente');
-    if (role.isSystem && input.name && input.name !== role.name) {
-      throw new BadRequestException('No se puede renombrar un rol del sistema');
+    const newName = input.name !== undefined && input.name !== role.name ? input.name : null;
+    if (newName !== null) {
+      // El seed y las migraciones encuentran a admin, operator y viewer por su
+      // nombre: renombrado, el seed volvería a crear el rol con todos sus permisos.
+      if (role.isSystem) {
+        throw new BadRequestException(
+          `"${role.name}" es un rol del sistema y no se renombra: el sistema lo reconoce por su nombre.`,
+        );
+      }
+      const taken = await this.prisma.role.findUnique({ where: { name: newName } });
+      if (taken) throw new BadRequestException('Ya existe un rol con ese nombre');
     }
     await this.prisma.role.update({ where: { id }, data: input });
     this.sessionUsers.clear();
@@ -130,9 +139,17 @@ export class RolesService {
       include: { _count: { select: { users: true } } },
     });
     if (!role) throw new NotFoundException('Rol inexistente');
-    if (role.isSystem) throw new BadRequestException('No se puede eliminar un rol del sistema');
-    if (role._count.users > 0) {
-      throw new BadRequestException('Reasigne los usuarios antes de eliminar el rol');
+    if (role.isSystem) {
+      throw new BadRequestException(`"${role.name}" es un rol del sistema y no se borra.`);
+    }
+    // Cuentan también los usuarios desactivados: siguen teniendo el rol.
+    const users = role._count.users;
+    if (users > 0) {
+      throw new BadRequestException(
+        users === 1
+          ? `"${role.name}" lo tiene 1 usuario: pasalo a otro rol en Usuarios y después borralo.`
+          : `"${role.name}" lo tienen ${users} usuarios: pasalos a otro rol en Usuarios y después borralo.`,
+      );
     }
     await this.prisma.role.delete({ where: { id } });
     this.sessionUsers.clear();
