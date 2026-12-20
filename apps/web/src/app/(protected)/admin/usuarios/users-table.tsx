@@ -1,16 +1,18 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useCallback, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { api, ApiError } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
-import { useHasPermission } from '@/components/user-provider';
+import { useCurrentUser, useHasPermission } from '@/components/user-provider';
+import { TemporaryPasswordDialog } from './temporary-password-dialog';
 
 interface UserListItem {
   id: string;
   email: string;
   name: string;
   isActive: boolean;
+  mustChangePassword: boolean;
   role: { id: string; name: string };
   createdAt: string;
 }
@@ -19,18 +21,15 @@ interface RoleSummary {
   name: string;
 }
 
-export function UsersTable({
-  users,
-  roles,
-}: {
-  users: UserListItem[];
-  roles: RoleSummary[];
-}) {
+export function UsersTable({ users, roles }: { users: UserListItem[]; roles: RoleSummary[] }) {
   const can = useHasPermission();
   const canManage = can('user:manage');
+  const me = useCurrentUser();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [temporaryFor, setTemporaryFor] = useState<UserListItem | null>(null);
+  const closeTemporary = useCallback(() => setTemporaryFor(null), []);
 
   const updateUser = async (id: string, data: Partial<{ roleId: string; isActive: boolean }>) => {
     setError(null);
@@ -92,8 +91,27 @@ export function UsersTable({
                 >
                   {u.isActive ? 'Activo' : 'Inactivo'}
                 </span>
+                {u.mustChangePassword && (
+                  <span
+                    className="ml-2 inline-flex rounded-full bg-warning/10 px-2 py-0.5 text-xs text-warning"
+                    title="Todavía no eligió su contraseña: al entrar se la pide el panel"
+                  >
+                    Contraseña temporal
+                  </span>
+                )}
               </td>
-              <td className="py-3 text-right">
+              <td className="py-3 text-right whitespace-nowrap">
+                {/* La propia se cambia desde Mi perfil, con la actual. */}
+                {canManage && u.id !== me.id && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={pending}
+                    onClick={() => setTemporaryFor(u)}
+                  >
+                    Poner contraseña temporal
+                  </Button>
+                )}
                 {canManage && (
                   <Button
                     size="sm"
@@ -109,6 +127,7 @@ export function UsersTable({
           ))}
         </tbody>
       </table>
+      {temporaryFor && <TemporaryPasswordDialog user={temporaryFor} onClose={closeTemporary} />}
     </div>
   );
 }

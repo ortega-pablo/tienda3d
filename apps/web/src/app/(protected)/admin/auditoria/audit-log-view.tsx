@@ -20,6 +20,7 @@ export interface AuditLog {
 const ENTITY_LABEL: Record<string, string> = {
   GlobalParam: 'Parámetro',
   Role: 'Rol',
+  User: 'Usuario',
   Quote: 'Cotización',
   ProductionOrder: 'Producción',
 };
@@ -79,9 +80,7 @@ export function AuditLogView({ initialLogs }: { initialLogs: AuditLog[] }) {
           <tbody className="divide-y">
             {logs.map((l) => (
               <tr key={l.id}>
-                <td className="px-3 py-2 text-xs text-muted-foreground">
-                  {formatDateTime(l.at)}
-                </td>
+                <td className="px-3 py-2 text-xs text-muted-foreground">{formatDateTime(l.at)}</td>
                 <td className="px-3 py-2 text-xs">{l.actorName ?? '—'}</td>
                 <td className="px-3 py-2 text-xs">
                   <div>{ENTITY_LABEL[l.entity] ?? l.entity}</div>

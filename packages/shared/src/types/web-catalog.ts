@@ -262,8 +262,31 @@ export interface OutboxStatusDto {
   pending: number;
   /** De esos, los que llevan más de 1 h. */
   stuck: number;
-  /** Abandonados después de 48 h de reintentos. */
+  /**
+   * Abandonados después de 48 h de reintentos que siguen así: sin los que se
+   * reintentaron desde el panel ni los descartados (F27·9).
+   */
   failed: number;
   oldestPendingAt: string | null;
+  /** El del aviso sin entregar más nuevo; los descartados no cuentan. */
   lastError: string | null;
+}
+
+/** Qué pasó al reintentar los avisos abandonados desde el panel (F27·9). */
+export interface OutboxRetryResultDto {
+  /** Los abandonados que se volvieron a mandar. */
+  retried: number;
+  /** De esos, los que el sitio recibió. */
+  delivered: number;
+  /** Los que el sitio volvió a rechazar: siguen abandonados. */
+  failed: number;
+  /** Los que todavía se están mandando (o esperan el próximo ciclo). */
+  pending: number;
+  /** El error del último rechazo, si hubo. */
+  lastError: string | null;
+}
+
+/** Cuántos avisos abandonados se descartaron desde el panel (F27·9). */
+export interface OutboxDiscardResultDto {
+  discarded: number;
 }
