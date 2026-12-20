@@ -16,7 +16,9 @@ const schema = z.object({
   email: z.string().email(),
   name: z.string().min(1).max(120),
   password: z.string().min(8),
-  roleId: z.string().min(1),
+  // Sin rol de entrada (F25·5, D29): antes tomaba el primero por nombre, que
+  // es "admin", y se creaba un admin por descuido.
+  roleId: z.string().min(1, 'Elegí un rol'),
 });
 type FormValues = z.infer<typeof schema>;
 
@@ -32,7 +34,7 @@ export function NewUserDialog({ roles }: { roles: { id: string; name: string }[]
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { email: '', name: '', password: '', roleId: roles[0]?.id ?? '' },
+    defaultValues: { email: '', name: '', password: '', roleId: '' },
   });
 
   if (!can('user:manage')) return null;
@@ -69,20 +71,21 @@ export function NewUserDialog({ roles }: { roles: { id: string; name: string }[]
               <div className="space-y-2">
                 <Label htmlFor="name">Nombre</Label>
                 <Input id="name" {...register('name')} />
-                {errors.name && (
-                  <p className="text-xs text-destructive">{errors.name.message}</p>
-                )}
+                {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
                 <Input id="email" type="email" {...register('email')} />
-                {errors.email && (
-                  <p className="text-xs text-destructive">{errors.email.message}</p>
-                )}
+                {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password">Contraseña inicial</Label>
-                <Input id="password" type="password" autoComplete="new-password" {...register('password')} />
+                <Input
+                  id="password"
+                  type="password"
+                  autoComplete="new-password"
+                  {...register('password')}
+                />
                 {errors.password && (
                   <p className="text-xs text-destructive">{errors.password.message}</p>
                 )}
@@ -94,12 +97,16 @@ export function NewUserDialog({ roles }: { roles: { id: string; name: string }[]
                   {...register('roleId')}
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
+                  <option value="">Elegí un rol…</option>
                   {roles.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
                     </option>
                   ))}
                 </select>
+                {errors.roleId && (
+                  <p className="text-xs text-destructive">{errors.roleId.message}</p>
+                )}
               </div>
               {serverError && (
                 <p className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">

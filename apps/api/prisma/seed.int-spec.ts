@@ -65,11 +65,10 @@ describe('[int] Idempotencia del seed', () => {
     }
   });
 
-  it('no le da permisos de portal a los roles de staff', async () => {
+  it('no crea el rol ni los permisos del portal viejo (F25·5)', async () => {
     const perms = await permissionsByRole();
-    for (const role of ['admin', 'operator', 'viewer']) {
-      expect(perms[role]!.filter((p) => p.startsWith('portal:'))).toEqual([]);
-    }
+    expect(Object.keys(perms)).not.toContain('customer-portal');
+    expect(await prisma.permission.count({ where: { key: { startsWith: 'portal:' } } })).toBe(0);
     expect(perms.operator).toContain('customer:write');
     expect(perms.viewer).toContain('customer:read');
     expect(perms.viewer).not.toContain('customer:write');

@@ -58,18 +58,6 @@ const PERMISSIONS = [
 ] as const;
 
 /**
- * Permisos del portal del cliente. Van al catálogo pero NO a los roles de
- * staff: los consume el rol `customer-portal`, creado por la migración
- * `20260508010000_customers`. Si vivieran en PERMISSIONS, el filtro
- * `endsWith(':read')` le daría `portal:catalog:read` al rol viewer.
- */
-const PORTAL_PERMISSIONS = [
-  'portal:catalog:read',
-  'portal:order:create',
-  'portal:profile:edit',
-] as const;
-
-/**
  * Permisos de la tienda online (plan de unificación, F4·1). Solo para el rol
  * admin: viven aparte de PERMISSIONS para que el filtro `endsWith(':read')` no
  * le dé `ecommerce:read` al viewer ni el operador los herede. Llegan a las
@@ -132,12 +120,10 @@ const OPERATOR_PERMS = PERMISSIONS.filter(
 );
 
 async function seedPermissions() {
-  for (const key of [
-    ...PERMISSIONS,
-    ...PORTAL_PERMISSIONS,
-    ...ECOMMERCE_PERMISSIONS,
-    ...ADMIN_ONLY_PERMISSIONS,
-  ]) {
+  // Los `portal:*` del portal viejo ya no se crean: la migración
+  // `20261219020000_sin_rol_del_portal` los borró con el rol `customer-portal`
+  // (F25·5, D29).
+  for (const key of [...PERMISSIONS, ...ECOMMERCE_PERMISSIONS, ...ADMIN_ONLY_PERMISSIONS]) {
     await prisma.permission.upsert({
       where: { key },
       update: {},
