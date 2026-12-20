@@ -5,6 +5,7 @@ import { startOfBusinessMonth } from '@/common/utils/date';
 import { CustomerCatalogPdfService } from '@/modules/customers/customer-catalog-pdf.service';
 import {
   CustomerCatalogService,
+  type CatalogPriceOptions,
   type CatalogProduct,
 } from '@/modules/customers/customer-catalog.service';
 
@@ -35,6 +36,10 @@ export interface B2bCatalogProduct {
   categoryName: string | null;
   /** Ruta en el volumen `media`: la primera foto de su publicación en la tienda. */
   imagePath: string | null;
+  /**
+   * Sin escalas ni precio único, el producto no tiene precio de Venta Directa:
+   * la tienda dice "A cotizar" (F28·12).
+   */
   tiers: B2bCatalogTier[];
   /** Precio único, si el producto no tiene escalas. */
   basePriceCents: number | null;
@@ -62,15 +67,21 @@ export interface B2bCatalog {
 const toCents = (pesos: number) => Math.round(pesos * 100);
 
 /**
- * La tienda no es un usuario del panel: "Ver precios sin factura" (F25·3) no la
- * alcanza y el catálogo del cliente sale como antes.
+ * Solo Venta Directa, el canal en el que se cotiza el pedido (F28·12, D46): un
+ * producto sin ese precio va sin precio, nunca con el de otro canal (ni con el
+ * de Efectivo, sin factura). El panel sigue cayendo al primero que tenga.
  */
-const STORE_CATALOG = { noInvoice: true } as const;
+const STORE_CATALOG: CatalogPriceOptions = { noInvoice: false, otherChannels: false };
+
+/** Lo que dice el PDF de un producto sin precio de Venta Directa (D46). */
+const TO_QUOTE = 'A cotizar';
 
 /**
  * El catálogo de un cliente B2B para la tienda (F21·1, D18): lo que puede
  * comprar, con sus precios de Venta Directa. Sale del mismo cálculo que la
- * ficha, **sin márgenes ni ganancias**: esos son datos internos del taller.
+ * ficha, **sin márgenes ni ganancias**: esos son datos internos del taller. Un
+ * producto sin precio de Venta Directa va igual, sin precio: la tienda dice "A
+ * cotizar", deja pedirlo y el taller lo cotiza al aceptar (F28·12, D46).
  */
 @Injectable()
 export class StorefrontB2bCatalogService {
@@ -89,8 +100,7 @@ export class StorefrontB2bCatalogService {
   async forAccount(externalId: string, now = new Date()): Promise<B2bCatalog> {
     const customer = await this.enabled(externalId);
     const data = await this.catalog.forCustomer(customer.id, STORE_CATALOG);
-    const priced = data.products.filter((p) => p.tiers.length > 0 || p.basePrice !== null);
-    const ids = priced.map((p) => p.productId);
+    const ids = data.products.map((p) => p.productId);
     const [images, pieces, commitments] = await Promise.all([
       this.images(ids),
       this.pieces(ids),
@@ -101,7 +111,9 @@ export class StorefrontB2bCatalogService {
       customerType: data.customerType,
       channelName: data.channelName,
       generatedAt: data.generatedAt,
-      products: priced.map((p) => toPublic(p, images.get(p.productId), pieces.get(p.productId))),
+      products: data.products.map((p) =>
+        toPublic(p, images.get(p.productId), pieces.get(p.productId)),
+      ),
       commitments,
     };
   }
@@ -110,7 +122,7 @@ export class StorefrontB2bCatalogService {
   async pdfForAccount(externalId: string): Promise<{ buffer: Buffer; filename: string }> {
     const customer = await this.enabled(externalId);
     const data = await this.catalog.forCustomer(customer.id, STORE_CATALOG);
-    const buffer = await this.pdf.render(data, { showMargins: false });
+    const buffer = await this.pdf.render(data, { showMargins: false, noPrice: TO_QUOTE });
     const safeName = data.customerName.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
     return { buffer, filename: `catalogo-${safeName}.pdf` };
   }
