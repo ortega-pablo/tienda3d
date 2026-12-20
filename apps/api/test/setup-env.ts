@@ -8,3 +8,6 @@ process.env.DATABASE_URL = TEST_APP_DATABASE_URL;
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET ??= 'test-secret-de-32-caracteres-o-mas!!';
 process.env.REFRESH_SECRET ??= 'otro-secret-de-32-caracteres-o-mas!!';
+// Firma de las llamadas del sitio a la API de integración (F29·1): los tests la
+// usan con test/integration-client.ts.
+process.env.EVENTS_SECRET_SF_TO_T3D ??= 'firma-del-sitio-de-32-caracteres-o-mas';

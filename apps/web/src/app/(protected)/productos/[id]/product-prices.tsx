@@ -42,6 +42,8 @@ interface ChannelPriceBlock {
   productCommissionPct: number | null;
   base: PriceLine | null;
   tiers: ChannelTierPrice[];
+  /** Los avisos del canal, sin montos: por ejemplo, la categoría sin markup (F27·11). */
+  warnings: string[];
 }
 
 /**
@@ -200,6 +202,25 @@ export function ProductPrices({
                       tierLabel={range}
                       margins={canSeeMargins}
                     />,
+                  );
+                }
+                // Sin precios (la categoría no tiene markup para el canal), la
+                // fila del aviso lleva el nombre del canal (F27·11).
+                if (c.warnings.length > 0) {
+                  rows.push(
+                    <tr key={`${c.channelId}-warnings`}>
+                      <td className="py-2 pr-4">
+                        {rows.length === 0 && (
+                          <div className="flex items-center gap-1">
+                            {c.icon && <span>{c.icon}</span>}
+                            <span className="font-medium">{c.channelName}</span>
+                          </div>
+                        )}
+                      </td>
+                      <td colSpan={canSeeMargins ? 6 : 4} className="py-2 pr-4">
+                        <PricingWarnings warnings={c.warnings} />
+                      </td>
+                    </tr>,
                   );
                 }
                 return rows;

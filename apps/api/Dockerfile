@@ -52,6 +52,10 @@ COPY --from=build --chown=nestjs:nodejs /app/apps/api/src/common/config ./apps/a
 COPY --from=build --chown=nestjs:nodejs /app/apps/api/src/common/integration-auth ./apps/api/src/common/integration-auth
 # scripts/store-colors.ts y la importación del catálogo de la web (F9).
 COPY --from=build --chown=nestjs:nodejs /app/apps/api/src/modules/catalog-import ./apps/api/src/modules/catalog-import
+# scripts/recover-admin.ts (recuperar el acceso de un admin, F26·2): solo los dos
+# archivos que corre, sin el resto de los módulos.
+COPY --from=build --chown=nestjs:nodejs /app/apps/api/src/modules/users/temporary-password.ts ./apps/api/src/modules/users/
+COPY --from=build --chown=nestjs:nodejs /app/apps/api/src/modules/auth/password-policy.ts ./apps/api/src/modules/auth/
 COPY --from=build --chown=nestjs:nodejs /app/apps/api/package.json ./apps/api/
 COPY --chown=nestjs:nodejs package.json pnpm-workspace.yaml ./
 

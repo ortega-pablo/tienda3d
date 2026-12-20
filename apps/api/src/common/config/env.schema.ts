@@ -40,6 +40,11 @@ export const envSchema = z
     STOREFRONT_EVENTS_URL: z.string().url().default('http://storefront:3100/api/internal/events/'),
     /** Secreto para firmarlos; sin él, los avisos quedan pendientes. */
     EVENTS_SECRET_T3D_TO_SF: optional,
+    /**
+     * Verifica la firma de las llamadas del sitio a la API de integración (F29·1);
+     * sin él, la API de integración las rechaza todas.
+     */
+    EVENTS_SECRET_SF_TO_T3D: optional,
 
     INTEGRATION_MELI_ENABLED: flag,
     MELI_CLIENT_ID: optional,

@@ -23,6 +23,7 @@
     "integration:list": "tsx scripts/integration-key.ts list",
     "integration:register": "tsx scripts/integration-key.ts register",
     "store:colors": "tsx scripts/store-colors.ts",
+    "admin:recover": "tsx scripts/recover-admin.ts",
     "catalog:import": "node dist/modules/catalog-import/import-storefront-catalog.cli.js"
   },
   "prisma": {
