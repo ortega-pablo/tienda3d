@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Material, MaterialType, MaterialUnit, Prisma } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
@@ -54,6 +59,34 @@ export interface MaterialInput {
   imageUrl?: string | null;
 }
 
+/** Un insumo sin su costo, con sus variantes igual. */
+export type MaterialWithoutCost = Omit<
+  MaterialDto,
+  'currentPrice' | 'replenishmentMarkupPct' | 'children'
+> & { children?: MaterialWithoutCost[] };
+
+/**
+ * Lo que de un insumo carga solo quien tiene "Ver costos y márgenes" (F25·8):
+ * el recargo de reabastecimiento sobre su costo. El precio vigente se carga
+ * aparte, en sus precios.
+ */
+export const MATERIAL_COST_FIELDS = ['replenishmentMarkupPct'] as const;
+
+/**
+ * Un insumo (y sus variantes) sin el precio vigente ni el recargo de
+ * reabastecimiento, para quien no tiene "Ver costos y márgenes" (F25·8, D26):
+ * el stock, el mínimo y el desperdicio los sigue viendo.
+ */
+export function materialWithoutCost(material: MaterialDto): MaterialWithoutCost {
+  const {
+    currentPrice: _price,
+    replenishmentMarkupPct: _replenishment,
+    children,
+    ...rest
+  } = material;
+  return children ? { ...rest, children: children.map(materialWithoutCost) } : rest;
+}
+
 @Injectable()
 export class MaterialsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -81,7 +114,7 @@ export class MaterialsService {
               take: 1,
               include: { supplier: { select: { name: true } } },
             },
-              },
+          },
         },
       },
     });
@@ -105,7 +138,7 @@ export class MaterialsService {
               take: 1,
               include: { supplier: { select: { name: true } } },
             },
-              },
+          },
         },
       },
     });
@@ -167,7 +200,10 @@ export class MaterialsService {
     return this.get(created.id);
   }
 
-  async update(id: string, input: Partial<MaterialInput> & { isActive?: boolean }): Promise<MaterialDto> {
+  async update(
+    id: string,
+    input: Partial<MaterialInput> & { isActive?: boolean },
+  ): Promise<MaterialDto> {
     const existing = await this.prisma.material.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Insumo inexistente');
 
@@ -188,11 +224,9 @@ export class MaterialsService {
     const { parentId: _ignored, ...updateData } = input;
     void _ignored;
 
-    await this.prisma.material
-      .update({ where: { id }, data: updateData })
-      .catch(() => {
-        throw new NotFoundException('Insumo inexistente');
-      });
+    await this.prisma.material.update({ where: { id }, data: updateData }).catch(() => {
+      throw new NotFoundException('Insumo inexistente');
+    });
     return this.get(id);
   }
 

@@ -38,6 +38,20 @@ export interface CategoryInput {
   baseMarkupPct?: number | null;
 }
 
+/** Una categoría sin su markup base, con sus subcategorías igual. */
+export type CategoryWithoutMargins = Omit<CategoryDto, 'baseMarkupPct' | 'children'> & {
+  children?: CategoryWithoutMargins[];
+};
+
+/**
+ * Una categoría (y sus subcategorías) sin el markup base, para quien no tiene
+ * "Ver costos y márgenes" (F25·8, D26).
+ */
+export function categoryWithoutMargins(category: CategoryDto): CategoryWithoutMargins {
+  const { baseMarkupPct: _markup, children, ...rest } = category;
+  return children ? { ...rest, children: children.map(categoryWithoutMargins) } : rest;
+}
+
 @Injectable()
 export class CategoriesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -165,9 +179,7 @@ export class CategoriesService {
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
           ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
           ...(input.notes !== undefined ? { notes: input.notes } : {}),
-          ...(input.baseMarkupPct !== undefined
-            ? { baseMarkupPct: input.baseMarkupPct }
-            : {}),
+          ...(input.baseMarkupPct !== undefined ? { baseMarkupPct: input.baseMarkupPct } : {}),
         },
         include: { _count: { select: { products: true } } },
       })

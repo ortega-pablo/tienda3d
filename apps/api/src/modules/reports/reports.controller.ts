@@ -17,6 +17,9 @@ import { ReportsService, dashboardWithoutMargins } from './reports.service';
  */
 const canNoInvoice = (user: AccessPayload) => user.permissions.includes(NO_INVOICE_PERMISSION);
 
+/** Si quien pide puede ver el costo y el valor del stock (F25·7 y F25·8, D26). */
+const canSeeMargins = (user: AccessPayload) => user.permissions.includes(MARGINS_PERMISSION);
+
 @UseGuards(PermissionsGuard)
 @Controller('reports')
 export class ReportsController {
@@ -29,9 +32,9 @@ export class ReportsController {
   @Get('dashboard')
   async dashboard(@CurrentUser() user: AccessPayload) {
     const kpis = await this.reports.dashboard(canNoInvoice(user));
-    // El costo de las producciones del mes sale solo con "Ver costos y
-    // márgenes" (F25·7, D26).
-    return user.permissions.includes(MARGINS_PERMISSION) ? kpis : dashboardWithoutMargins(kpis);
+    // El costo de las producciones del mes (F25·7) y el valor en stock (F25·8)
+    // salen solo con "Ver costos y márgenes" (D26).
+    return canSeeMargins(user) ? kpis : dashboardWithoutMargins(kpis);
   }
 
   @Permissions('quote:export')
@@ -57,8 +60,9 @@ export class ReportsController {
 
   @Permissions('stock:read')
   @Get('stock-snapshot.csv')
-  async stockSnapshotCsv(@Res() res: Response): Promise<void> {
-    const csv = await this.csv.stockSnapshotCsv();
+  async stockSnapshotCsv(@Res() res: Response, @CurrentUser() user: AccessPayload): Promise<void> {
+    // El precio vigente y el valor en stock, solo con "Ver costos y márgenes" (F25·8).
+    const csv = await this.csv.stockSnapshotCsv(canSeeMargins(user));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="stock-actual.csv"');
     res.send(csv);

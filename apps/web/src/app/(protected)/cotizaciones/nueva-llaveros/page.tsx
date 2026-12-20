@@ -38,6 +38,8 @@ export default async function NewKeychainQuotePage({
   const user = await requirePermission('quote:create');
   const canReadCustomers = user.permissions.includes('customer:read');
   const canNoInvoice = user.permissions.includes('pricing:no-invoice:read');
+  // El markup de las escalas pide "Ver costos y márgenes" (F25·8).
+  const canSeeMargins = user.permissions.includes('pricing:margins:read');
   const { from } = await searchParams;
 
   const [channels, materials, customers, keychainTiers, params, keychainDefaults] =
@@ -84,8 +86,14 @@ export default async function NewKeychainQuotePage({
         <h1 className="text-3xl font-bold">Cotización de llaveros</h1>
         <p className="text-muted-foreground">
           Cotizá llaveros personalizados en <strong>cualquier cantidad</strong> con las escalas
-          contiguas del taller (1-4, 5-24, 25-49, 50-99, 100+). Cada escala aplica su propio markup,
-          editable desde <span className="font-mono text-xs">/parametros/llaveros</span>.
+          contiguas del taller (1-4, 5-24, 25-49, 50-99, 100+).
+          {canSeeMargins && (
+            <>
+              {' '}
+              Cada escala aplica su propio markup, editable desde{' '}
+              <span className="font-mono text-xs">/parametros/llaveros</span>.
+            </>
+          )}
         </p>
         <div className="mt-3 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
           <p>
