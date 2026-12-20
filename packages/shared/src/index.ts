@@ -1,3 +1,4 @@
+export * from './customer-form';
 export * from './errors';
 export * from './outbox-alert';
 export * from './quote-preview';
