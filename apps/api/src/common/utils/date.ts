@@ -18,6 +18,12 @@ export function startOfDayInArgentina(day: string): Date {
   return new Date(`${day}T00:00:00-03:00`);
 }
 
+/** El instante en que empezó, en Argentina, el día de `now`, en UTC. */
+export function startOfTodayInArgentina(now: Date): Date {
+  const wall = new Date(now.getTime() - AR_OFFSET_MS);
+  return startOfDayInArgentina(wall.toISOString().slice(0, 10));
+}
+
 /** Fecha (dd/mm/aaaa) en es-AR, SIEMPRE en zona horaria de Argentina. */
 export function formatDateAr(d: Date): string {
   return d.toLocaleDateString('es-AR', { timeZone: AR_TIMEZONE });

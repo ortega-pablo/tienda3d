@@ -9,6 +9,7 @@ import { OutboxModule } from '../outbox/outbox.module';
 import { PricingModule } from '../pricing/pricing.module';
 import { WebQuoteRequestsModule } from '../web-quote-requests/web-quote-requests.module';
 import { PdfService } from './pdf.service';
+import { QuoteExpiryService } from './quote-expiry.service';
 import { QuotesController } from './quotes.controller';
 import { QuotesService } from './quotes.service';
 
@@ -24,7 +25,7 @@ import { QuotesService } from './quotes.service';
     WebQuoteRequestsModule,
   ],
   controllers: [QuotesController],
-  providers: [QuotesService, PdfService, DocumentCodeService],
+  providers: [QuotesService, PdfService, DocumentCodeService, QuoteExpiryService],
   exports: [QuotesService],
 })
 export class QuotesModule {}
