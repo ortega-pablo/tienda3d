@@ -15,6 +15,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { StorageService } from '@/common/storage/storage.service';
 import { AppModule } from '@/app.module';
 import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { integrationCall, multipart } from '../../../test/integration-client';
 
 /**
  * F15·3: las solicitudes de personalización en el panel. Se miran, cambian de
@@ -39,7 +40,7 @@ describe('[int] Solicitudes de personalización en el panel', () => {
       .overrideProvider(StorageService)
       .useValue(storage)
       .compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.init();
@@ -74,12 +75,9 @@ describe('[int] Solicitudes de personalización en el panel', () => {
 
   /** Una solicitud como la entrega el sitio (F15·2). */
   const receive = async (externalId = 'qr-1', withFile = true) => {
-    const req = request(app.getHttpServer())
-      .post('/integrations/storefront/v1/quote-requests')
-      .set('Authorization', `Bearer ${key}`)
-      .field(
-        'data',
-        JSON.stringify({
+    const { body, contentType } = await multipart(
+      {
+        data: JSON.stringify({
           externalId,
           customer: {
             externalId: 'web-ana',
@@ -92,10 +90,14 @@ describe('[int] Solicitudes de personalización en el panel', () => {
           idea: 'Un soporte para auriculares con mi nombre grabado.',
           requestedAt: '2026-10-29T15:00:00Z',
         }),
-      );
-    const res = await (
-      withFile ? req.attach('attachment', Buffer.from('solid soporte'), 'soporte.stl') : req
-    ).expect(201);
+      },
+      withFile ? { content: Buffer.from('solid soporte'), name: 'soporte.stl' } : undefined,
+    );
+    const res = await integrationCall(app, 'POST', '/integrations/storefront/v1/quote-requests', {
+      key,
+      body,
+      contentType,
+    }).expect(201);
     return res.body.id as string;
   };
 
@@ -354,9 +356,12 @@ describe('[int] Solicitudes de personalización en el panel', () => {
   it('el PDF de la cotización, solo para la cuenta que la pidió y con la cotización enviada (F28·5)', async () => {
     const { quoteId, code } = await withDraftQuote();
     const pdf = (account = 'web-ana', request = 'qr-1', auth = key) =>
-      http()
-        .get(`/integrations/storefront/v1/customers/${account}/quote-requests/${request}/quote.pdf`)
-        .set('Authorization', `Bearer ${auth}`)
+      integrationCall(
+        app,
+        'GET',
+        `/integrations/storefront/v1/customers/${account}/quote-requests/${request}/quote.pdf`,
+        { key: auth },
+      )
         .buffer(true)
         .parse((res, done) => {
           const chunks: Buffer[] = [];
