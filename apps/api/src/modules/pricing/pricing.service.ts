@@ -54,6 +54,12 @@ export interface ProductPricesResponse {
    */
   profitPerUnit: number;
   targetMarkupPct: number;
+  /**
+   * Los avisos del costeo (un filamento o un insumo sin precio vigente, sin
+   * máquina activa): no traen montos, así que los ve también quien no tiene
+   * "Ver costos y márgenes" (F25·8).
+   */
+  costWarnings: string[];
   channels: ChannelPriceBlock[];
 }
 
@@ -165,6 +171,7 @@ export class PricingService {
       totalCost: cost.totalCost,
       profitPerUnit: cost.fabricationPrice * (baseMarkup / 100),
       targetMarkupPct: baseMarkup,
+      costWarnings: cost.warnings,
       channels: blocks,
     };
   }

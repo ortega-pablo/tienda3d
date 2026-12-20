@@ -68,6 +68,25 @@ export interface CustomerWithRelations extends CustomerLite {
   productOverrides: CustomerProductOverrideDto[];
 }
 
+/** Un cliente con sus productos asignados sin el markup propio de cada uno. */
+export interface CustomerWithoutMargins extends Omit<CustomerWithRelations, 'productOverrides'> {
+  productOverrides: Array<Omit<CustomerProductOverrideDto, 'customMarkupPct'>>;
+}
+
+/**
+ * Un cliente sin el markup propio de sus productos (cliente especial), para
+ * quien no tiene "Ver costos y márgenes" (F25·8, D26): ve qué productos tiene
+ * asignados y sus notas.
+ */
+export function customerWithoutMargins(customer: CustomerWithRelations): CustomerWithoutMargins {
+  return {
+    ...customer,
+    productOverrides: customer.productOverrides.map(
+      ({ customMarkupPct: _markup, ...override }) => override,
+    ),
+  };
+}
+
 @Injectable()
 export class CustomersService {
   constructor(private readonly prisma: PrismaService) {}

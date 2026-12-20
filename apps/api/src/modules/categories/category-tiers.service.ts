@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '@/modules/audit/audit.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
@@ -29,6 +25,25 @@ export interface CategoryTiersResolution {
   source: 'own' | 'inherited' | 'none';
   /** Si source = 'inherited', el id de la categoría padre que los aportó. */
   inheritedFromCategoryId: string | null;
+}
+
+/** Las escalas de una categoría sin su markup: los tramos y de dónde vienen. */
+export interface CategoryTiersWithoutMargins extends Omit<CategoryTiersResolution, 'tiers'> {
+  tiers: Array<Omit<CategoryTierDto, 'markupPct'>>;
+}
+
+/**
+ * Las escalas de una categoría sin el markup de cada una, para quien no tiene
+ * "Ver costos y márgenes" (F25·8, D26): los tramos los sigue viendo, como en
+ * los precios del producto.
+ */
+export function tiersWithoutMargins(
+  resolution: CategoryTiersResolution,
+): CategoryTiersWithoutMargins {
+  return {
+    ...resolution,
+    tiers: resolution.tiers.map(({ markupPct: _markup, ...tier }) => tier),
+  };
 }
 
 export interface MarkupResolution {

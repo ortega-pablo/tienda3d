@@ -18,13 +18,7 @@ import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
 import { useConfirm } from '@/components/confirm-provider';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useHasPermission } from '@/components/user-provider';
 import { CategoryDialog } from './category-dialog';
 
@@ -37,8 +31,11 @@ export interface CategoryNode {
   isActive: boolean;
   sortOrder: number;
   notes: string | null;
-  /** Markup fallback. null = hereda del padre. */
-  baseMarkupPct: number | null;
+  /**
+   * Markup fallback. null = hereda del padre. Llega solo con "Ver costos y
+   * márgenes" (F25·8).
+   */
+  baseMarkupPct?: number | null;
   productCount: number;
   children?: CategoryNode[];
 }
@@ -60,8 +57,7 @@ export function CategoriesView({ initial }: { initial: CategoryNode[] }) {
   const [dialog, setDialog] = useState<DialogState>(null);
 
   const totalCount = useMemo(
-    () =>
-      tree.reduce((acc, c) => acc + 1 + (c.children?.length ?? 0), 0),
+    () => tree.reduce((acc, c) => acc + 1 + (c.children?.length ?? 0), 0),
     [tree],
   );
   const productsAssigned = useMemo(() => {
@@ -112,8 +108,8 @@ export function CategoriesView({ initial }: { initial: CategoryNode[] }) {
     <>
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          <strong>{totalCount}</strong> categoría(s) · <strong>{productsAssigned}</strong> producto(s)
-          asignado(s).
+          <strong>{totalCount}</strong> categoría(s) · <strong>{productsAssigned}</strong>{' '}
+          producto(s) asignado(s).
         </p>
         {canWrite && (
           <Button onClick={() => setDialog({ mode: 'create-root' })}>
@@ -148,9 +144,7 @@ export function CategoriesView({ initial }: { initial: CategoryNode[] }) {
                   isExpanded={isExpanded}
                   hasChildren={hasChildren}
                   onToggle={() => toggleExpand(root.id)}
-                  onEdit={
-                    canWrite ? () => setDialog({ mode: 'edit', category: root }) : undefined
-                  }
+                  onEdit={canWrite ? () => setDialog({ mode: 'edit', category: root }) : undefined}
                   onAddChild={
                     canWrite ? () => setDialog({ mode: 'create-child', parent: root }) : undefined
                   }
@@ -163,9 +157,7 @@ export function CategoriesView({ initial }: { initial: CategoryNode[] }) {
                       cat={child}
                       isChild
                       onEdit={
-                        canWrite
-                          ? () => setDialog({ mode: 'edit', category: child })
-                          : undefined
+                        canWrite ? () => setDialog({ mode: 'edit', category: child }) : undefined
                       }
                       onRemove={canWrite ? () => remove(child) : undefined}
                     />
@@ -211,6 +203,8 @@ function CategoryRow({
   onAddChild?: () => void;
   onRemove?: () => void;
 }) {
+  // El markup base pide "Ver costos y márgenes" (F25·8).
+  const canSeeMargins = useHasPermission()('pricing:margins:read');
   return (
     <div
       className={`group flex items-center gap-2 rounded-md p-2 hover:bg-accent/40 ${
@@ -223,11 +217,7 @@ function CategoryRow({
           className="text-muted-foreground hover:text-foreground"
           title={isExpanded ? 'Colapsar' : 'Expandir'}
         >
-          {isExpanded ? (
-            <ChevronDown className="h-4 w-4" />
-          ) : (
-            <ChevronRight className="h-4 w-4" />
-          )}
+          {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </button>
       ) : (
         <span className="inline-block w-4" />
@@ -245,9 +235,11 @@ function CategoryRow({
           · {cat.productCount} producto(s)
           {!isChild && hasChildren ? ` · ${cat.children?.length ?? 0} subcategoría(s)` : ''}
         </span>
-        <span className="ml-2 inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[11px] font-mono">
-          base {cat.baseMarkupPct != null ? `${cat.baseMarkupPct}%` : '— heredado'}
-        </span>
+        {canSeeMargins && (
+          <span className="ml-2 inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-[11px] font-mono">
+            base {cat.baseMarkupPct != null ? `${cat.baseMarkupPct}%` : '— heredado'}
+          </span>
+        )}
       </div>
 
       <div className="hidden gap-1 group-hover:flex">

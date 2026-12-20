@@ -9,6 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { useHasPermission } from '@/components/user-provider';
 import type { CategoryNode } from './categories-view';
 
 interface FormState {
@@ -60,6 +61,9 @@ export function CategoryDialog({
 }) {
   const [form, setForm] = useState<FormState>(initial(category));
   const [saving, setSaving] = useState(false);
+  // El markup base lo ve y lo carga quien tiene "Ver costos y márgenes"
+  // (F25·8): sin él, la categoría se guarda sin tocarlo.
+  const canSeeMargins = useHasPermission()('pricing:margins:read');
 
   const title = (() => {
     if (mode === 'edit' && category) return `Editar: ${category.name}`;
@@ -78,10 +82,11 @@ export function CategoryDialog({
         sortOrder: Number(form.sortOrder) || 0,
         isActive: form.isActive,
         notes: form.notes.trim() || null,
-        // baseMarkupPct vacío = null (hereda del padre).
-        baseMarkupPct:
-          form.baseMarkupPct.trim() === '' ? null : Number(form.baseMarkupPct),
       };
+      // baseMarkupPct vacío = null (hereda del padre).
+      if (canSeeMargins) {
+        body.baseMarkupPct = form.baseMarkupPct.trim() === '' ? null : Number(form.baseMarkupPct);
+      }
       // Slug se manda solo si el usuario lo editó manualmente (sino el
       // backend lo deriva del nombre con slugify).
       if (form.slug.trim()) body.slug = form.slug.trim();
@@ -110,8 +115,8 @@ export function CategoryDialog({
 
           {parent && (
             <p className="rounded-md border border-primary/20 bg-primary/5 p-2 text-xs text-muted-foreground">
-              Será una subcategoría de <strong>{parent.name}</strong>. La jerarquía se limita a
-              dos niveles: una subcategoría no puede tener hijas.
+              Será una subcategoría de <strong>{parent.name}</strong>. La jerarquía se limita a dos
+              niveles: una subcategoría no puede tener hijas.
             </p>
           )}
 
@@ -123,10 +128,7 @@ export function CategoryDialog({
                 autoFocus
               />
             </Field>
-            <Field
-              label="Slug"
-              hint="Si lo dejás vacío se genera del nombre."
-            >
+            <Field label="Slug" hint="Si lo dejás vacío se genera del nombre.">
               <Input
                 value={form.slug}
                 onChange={(e) => setForm({ ...form, slug: e.target.value })}
@@ -155,23 +157,25 @@ export function CategoryDialog({
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
               />
             </Field>
-            <Field
-              label="Markup base %"
-              hint={
-                parent
-                  ? 'Vacío = hereda del padre. Aplica cuando ningún tier cubre la cantidad.'
-                  : 'Markup default cuando ningún tier cubre la cantidad.'
-              }
-            >
-              <Input
-                type="number"
-                step="any"
-                min={0}
-                value={form.baseMarkupPct}
-                onChange={(e) => setForm({ ...form, baseMarkupPct: e.target.value })}
-                placeholder={parent ? 'hereda del padre' : '100'}
-              />
-            </Field>
+            {canSeeMargins && (
+              <Field
+                label="Markup base %"
+                hint={
+                  parent
+                    ? 'Vacío = hereda del padre. Aplica cuando ningún tier cubre la cantidad.'
+                    : 'Markup default cuando ningún tier cubre la cantidad.'
+                }
+              >
+                <Input
+                  type="number"
+                  step="any"
+                  min={0}
+                  value={form.baseMarkupPct}
+                  onChange={(e) => setForm({ ...form, baseMarkupPct: e.target.value })}
+                  placeholder={parent ? 'hereda del padre' : '100'}
+                />
+              </Field>
+            )}
             <div className="flex items-end">
               <Checkbox
                 label="Categoría activa"

@@ -2,28 +2,32 @@ import { ChevronLeft } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { api, ApiError } from '@/lib/api-server';
-import { requirePermission } from '@/lib/auth';
+import { hasPermission, requirePermission } from '@/lib/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { CategoryTiersEditor, type CategoryDetailDto, type ChannelLite } from './category-tiers-editor';
+import {
+  CategoryTiersEditor,
+  type CategoryDetailDto,
+  type ChannelLite,
+} from './category-tiers-editor';
 
 interface TiersResolutionDto {
   tiers: Array<{
     id: string;
     minQty: number;
     maxQty: number | null;
-    markupPct: number;
+    /** Llega solo con "Ver costos y márgenes" (F25·8). */
+    markupPct?: number;
     notes: string | null;
   }>;
   source: 'own' | 'inherited' | 'none';
   inheritedFromCategoryId: string | null;
 }
 
-export default async function CategoryDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  await requirePermission('category:read');
+export default async function CategoryDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requirePermission('category:read');
+  // El markup base y el de cada escala piden "Ver costos y márgenes" (F25·8):
+  // sin él, la API no los manda y las escalas se ven sin editar.
+  const canSeeMargins = hasPermission(user, 'pricing:margins:read');
   const { id } = await params;
 
   let category: CategoryDetailDto;
@@ -42,9 +46,7 @@ export default async function CategoryDetailPage({
   const tiersByChannel = Object.fromEntries(
     await Promise.all(
       activeChannels.map(async (ch) => {
-        const r = await api<TiersResolutionDto>(
-          `/categories/${id}/tiers?channelId=${ch.id}`,
-        ).catch(
+        const r = await api<TiersResolutionDto>(`/categories/${id}/tiers?channelId=${ch.id}`).catch(
           (): TiersResolutionDto => ({
             tiers: [],
             source: 'none',
@@ -67,8 +69,11 @@ export default async function CategoryDetailPage({
         </Link>
         <h1 className="text-3xl font-bold">{category.name}</h1>
         <p className="text-muted-foreground">
-          Escalas y markup base de esta categoría. Las subcategorías sin tiers propios para un
-          canal heredan los del padre (regla todo-o-nada por canal).
+          {canSeeMargins
+            ? 'Escalas y markup base de esta categoría.'
+            : 'Escalas de esta categoría.'}{' '}
+          Las subcategorías sin tiers propios para un canal heredan los del padre (regla todo-o-nada
+          por canal).
         </p>
       </header>
 
@@ -76,9 +81,20 @@ export default async function CategoryDetailPage({
         <CardHeader>
           <CardTitle>Escalas por canal</CardTitle>
           <CardDescription>
-            Cada canal lleva su propia escala. Usá las tabs para alternar. El{' '}
-            <strong>markup base</strong> se aplica cuando ninguna escala cubre la cantidad
-            (típicamente qty=1).
+            Cada canal lleva su propia escala. Usá las tabs para alternar.
+            {canSeeMargins ? (
+              <>
+                {' '}
+                El <strong>markup base</strong> se aplica cuando ninguna escala cubre la cantidad
+                (típicamente qty=1).
+              </>
+            ) : (
+              <>
+                {' '}
+                El markup de cada escala lo ve y lo carga quien tiene el permiso «Ver costos y
+                márgenes».
+              </>
+            )}
           </CardDescription>
         </CardHeader>
         <CardContent>

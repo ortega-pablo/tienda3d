@@ -3,6 +3,7 @@ import {
   addBusinessMonths,
   startOfBusinessMonth,
   startOfDayInArgentina,
+  startOfTodayInArgentina,
   yearInArgentina,
 } from './date';
 
@@ -105,5 +106,17 @@ describe('yearInArgentina', () => {
 describe('startOfDayInArgentina', () => {
   it('el día empieza a las 03:00 UTC', () => {
     expect(startOfDayInArgentina('2026-10-29').toISOString()).toBe('2026-10-29T03:00:00.000Z');
+  });
+});
+
+describe('startOfTodayInArgentina', () => {
+  it('es el comienzo del día de pared argentino, aunque en UTC ya sea otro día', () => {
+    // 29/10 23:30 ART = 30/10 02:30 UTC: el día sigue siendo el 29.
+    expect(startOfTodayInArgentina(new Date('2026-10-30T02:30:00Z')).toISOString()).toBe(
+      '2026-10-29T03:00:00.000Z',
+    );
+    expect(startOfTodayInArgentina(new Date('2026-10-30T03:00:00Z')).toISOString()).toBe(
+      '2026-10-30T03:00:00.000Z',
+    );
   });
 });

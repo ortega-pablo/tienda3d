@@ -14,15 +14,16 @@ import { Spinner } from '@/components/ui/spinner';
 import { useConfirm } from '@/components/confirm-provider';
 import { useHasPermission } from '@/components/user-provider';
 
-interface MachineDto {
+/** El costo (adquisición, residual y mantenimiento) llega solo con "Ver costos y márgenes" (F25·8). */
+export interface MachineDto {
   id: string;
   name: string;
   isActive: boolean;
-  acquisitionCost: number;
-  residualValue: number;
+  acquisitionCost?: number;
+  residualValue?: number;
   usefulLifeHours: number;
   powerW: number;
-  annualMaintenance: number;
+  annualMaintenance?: number;
   annualUsageHours: number;
   notes: string | null;
 }
@@ -51,12 +52,14 @@ const FIELDS: Array<{
   key: keyof Omit<MachineDto, 'id' | 'isActive' | 'notes' | 'name'>;
   label: string;
   suffix: string;
+  /** Es costo: lo ve y lo carga solo quien tiene "Ver costos y márgenes" (F25·8). */
+  cost?: boolean;
 }> = [
-  { key: 'acquisitionCost', label: 'Costo de adquisición', suffix: '$' },
-  { key: 'residualValue', label: 'Valor residual', suffix: '$' },
+  { key: 'acquisitionCost', label: 'Costo de adquisición', suffix: '$', cost: true },
+  { key: 'residualValue', label: 'Valor residual', suffix: '$', cost: true },
   { key: 'usefulLifeHours', label: 'Vida útil', suffix: 'h' },
   { key: 'powerW', label: 'Consumo eléctrico', suffix: 'W' },
-  { key: 'annualMaintenance', label: 'Mantenimiento anual', suffix: '$' },
+  { key: 'annualMaintenance', label: 'Mantenimiento anual', suffix: '$', cost: true },
   { key: 'annualUsageHours', label: 'Horas uso/año', suffix: 'h' },
 ];
 
@@ -65,10 +68,15 @@ export function MachinesList({
   initialHour,
 }: {
   initialMachines: MachineDto[];
-  initialHour: MachineHour;
+  /** Llega solo con "Ver costos y márgenes" (F25·8). */
+  initialHour: MachineHour | null;
 }) {
   const can = useHasPermission();
   const canWrite = can('machine:write');
+  // El costo de los equipos pide "Ver costos y márgenes" (F25·8): sin él no se
+  // muestra ni se manda, y un equipo nuevo, que se carga con su costo, no se crea.
+  const canSeeCost = can('pricing:margins:read');
+  const fields = FIELDS.filter((f) => canSeeCost || !f.cost);
   const router = useRouter();
   const confirm = useConfirm();
   const [machines, setMachines] = useState(initialMachines);
@@ -86,11 +94,15 @@ export function MachinesList({
     try {
       const payload = {
         name: editing.name,
-        acquisitionCost: editing.acquisitionCost,
-        residualValue: editing.residualValue,
+        ...(canSeeCost
+          ? {
+              acquisitionCost: editing.acquisitionCost,
+              residualValue: editing.residualValue,
+              annualMaintenance: editing.annualMaintenance,
+            }
+          : {}),
         usefulLifeHours: editing.usefulLifeHours,
         powerW: editing.powerW,
-        annualMaintenance: editing.annualMaintenance,
         annualUsageHours: editing.annualUsageHours,
         notes: editing.notes,
       };
@@ -152,14 +164,18 @@ export function MachinesList({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <div className="rounded-md border bg-muted/30 px-4 py-3 text-sm">
-          <span className="text-muted-foreground">Hora-máquina activa: </span>
-          <span className="font-mono font-semibold">{formatMoney(initialHour.total)}</span>
-          {initialHour.machineName && (
-            <span className="text-muted-foreground"> · {initialHour.machineName}</span>
-          )}
-        </div>
-        {canWrite && (
+        {initialHour ? (
+          <div className="rounded-md border bg-muted/30 px-4 py-3 text-sm">
+            <span className="text-muted-foreground">Hora-máquina activa: </span>
+            <span className="font-mono font-semibold">{formatMoney(initialHour.total)}</span>
+            {initialHour.machineName && (
+              <span className="text-muted-foreground"> · {initialHour.machineName}</span>
+            )}
+          </div>
+        ) : (
+          <span />
+        )}
+        {canWrite && canSeeCost && (
           <Button onClick={startNew}>
             <Plus className="h-4 w-4" />
             Nuevo equipo
@@ -187,8 +203,8 @@ export function MachinesList({
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                {formatMoney(m.acquisitionCost)} · {formatNumber(m.powerW, 0)} W ·{' '}
-                {formatNumber(m.annualUsageHours, 0)} h/año
+                {m.acquisitionCost != null && <>{formatMoney(m.acquisitionCost)} · </>}
+                {formatNumber(m.powerW, 0)} W · {formatNumber(m.annualUsageHours, 0)} h/año
               </p>
             </div>
             <div className="flex gap-2">
@@ -241,7 +257,7 @@ export function MachinesList({
                 />
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                {FIELDS.map((f) => (
+                {fields.map((f) => (
                   <div key={f.key} className="space-y-1.5">
                     <Label htmlFor={f.key}>{f.label}</Label>
                     <div className="relative">
@@ -267,9 +283,7 @@ export function MachinesList({
                 <Input
                   id="notes"
                   value={editing.notes ?? ''}
-                  onChange={(e) =>
-                    setEditing({ ...editing, notes: e.target.value || null })
-                  }
+                  onChange={(e) => setEditing({ ...editing, notes: e.target.value || null })}
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">

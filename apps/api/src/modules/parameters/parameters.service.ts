@@ -50,6 +50,35 @@ const PCT_KEYS = new Set([
   // agrega a este set — se valida ≥ 0 vía NUMERIC_KEYS.
 ]);
 
+/**
+ * Los parámetros que ve y cambia quien no tiene "Ver costos y márgenes"
+ * (F25·8, D26): el tamaño de la tanda de llaveros (lo lee el cotizador), la
+ * comisión de Venta Directa y el régimen unificado (los lee Canales), el IVA,
+ * el redondeo y la moneda. Los de costo (mano de obra, energía, hora de diseño,
+ * contingencia, reinversión, los recargos sobre la mano de obra y la energía y
+ * el markup por defecto de las cotizaciones a medida) quedan para quien lo
+ * tiene. Es una lista de lo que se puede ver, no de lo que se tapa: un
+ * parámetro nuevo queda tapado hasta que alguien lo sume acá.
+ */
+export const PARAMETERS_WITHOUT_MARGINS: readonly string[] = [
+  'keychain_batch_size',
+  'direct_sale_commission_pct',
+  'unified_regime_pct',
+  'iva_pct',
+  'price_rounding_step',
+  'currency',
+];
+
+/** Los parámetros sin los de costo, para quien no tiene "Ver costos y márgenes" (F25·8). */
+export function parametersWithoutMargins(params: ParameterDto[]): ParameterDto[] {
+  return params.filter((p) => PARAMETERS_WITHOUT_MARGINS.includes(p.key));
+}
+
+/** Las claves de un cambio que solo puede hacer quien tiene "Ver costos y márgenes" (F25·8). */
+export function costParameterKeys(values: Record<string, string>): string[] {
+  return Object.keys(values).filter((key) => !PARAMETERS_WITHOUT_MARGINS.includes(key));
+}
+
 @Injectable()
 export class ParametersService {
   constructor(
