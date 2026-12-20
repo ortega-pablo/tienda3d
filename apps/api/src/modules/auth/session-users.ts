@@ -11,6 +11,10 @@ export interface SessionUser {
   name: string;
   role: string;
   permissions: string[];
+  /** Tiene una contraseña temporal: hasta cambiarla solo puede cambiarla (F26·1). */
+  mustChangePassword: boolean;
+  /** La de sus tokens vigentes: sube al cambiar la contraseña (F26·1). */
+  sessionVersion: number;
 }
 
 interface Entry {
@@ -26,7 +30,8 @@ interface Entry {
  *
  * Para no leer la base en cada pedido, lo leído se guarda en memoria unos
  * segundos (hay una sola instancia de la API). Los servicios de usuarios y de
- * roles lo borran con `clear()` en cada cambio; el vencimiento cubre lo que se
+ * roles lo borran con `clear()` en cada cambio, y el cambio de contraseña
+ * también (F26·1); el vencimiento cubre lo que se
  * cambia por fuera de la API (una migración, el seed). Cada lectura es una sola
  * consulta, y los pedidos simultáneos del mismo usuario la comparten.
  */
@@ -62,6 +67,7 @@ export class SessionUsers {
   private async load(userId: string): Promise<SessionUser | null> {
     const rows = await this.prisma.$queryRaw<SessionUser[]>`
       SELECT u."id", u."email", u."name", r."name" AS "role",
+             u."mustChangePassword", u."sessionVersion",
              COALESCE(
                array_agg(p."key" ORDER BY p."key") FILTER (WHERE p."key" IS NOT NULL),
                '{}'::text[]
