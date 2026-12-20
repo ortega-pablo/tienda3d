@@ -14,6 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CustomerType } from '@prisma/client';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
@@ -230,11 +231,11 @@ export class CustomersController {
     return forUser(await this.customers.getDetail(id), user);
   }
 
+  // 200 con lo que pasó: con cotizaciones queda inactivo (F27·4).
   @Permissions('customer:write')
   @Delete(':id')
-  @HttpCode(204)
-  async remove(@Param('id') id: string): Promise<void> {
-    await this.write.remove(id);
+  remove(@Param('id') id: string): Promise<RemovalResultDto> {
+    return this.write.remove(id);
   }
 
   // ---------- Escritura: commitments ----------

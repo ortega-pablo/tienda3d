@@ -1,14 +1,5 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  Param,
-  Patch,
-  Post,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import { z } from 'zod';
 import { Permissions } from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
@@ -53,10 +44,10 @@ export class SuppliersController {
     return this.suppliers.update(id, body);
   }
 
+  // 200 con lo que pasó: con precios cargados queda inactivo (F27·4).
   @Permissions('supplier:write')
   @Delete(':id')
-  @HttpCode(204)
-  async remove(@Param('id') id: string): Promise<void> {
-    await this.suppliers.remove(id);
+  remove(@Param('id') id: string): Promise<RemovalResultDto> {
+    return this.suppliers.remove(id);
   }
 }
