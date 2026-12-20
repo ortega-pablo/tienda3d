@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, Minus } from 'lucide-react';
 import { toast } from 'sonner';
+import { stockMovementDelta, type StockMovementKind } from '@tienda3d/shared';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
 import { formatDateTime, formatNumber } from '@/lib/format';
@@ -15,7 +16,8 @@ import type { MaterialDto } from './materials-view';
 
 interface StockMovement {
   id: string;
-  type: 'IN' | 'OUT' | 'ADJUSTMENT' | 'WASTE';
+  type: StockMovementKind;
+  /** Un ajuste la trae con su signo; un consumo o un desperdicio, en positivo (F27·3). */
   quantity: number;
   unitCost: number | null;
   productionCode: string | null;
@@ -56,9 +58,7 @@ export function MovementsDialog({
   const [saving, setSaving] = useState(false);
 
   const reload = async () => {
-    const data = await api<StockMovement[]>(
-      `/stock-movements?materialId=${material.id}&limit=100`,
-    );
+    const data = await api<StockMovement[]>(`/stock-movements?materialId=${material.id}&limit=100`);
     setMovements(data);
   };
 
@@ -181,24 +181,30 @@ export function MovementsDialog({
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {movements.map((m) => (
-                      <tr key={m.id}>
-                        <td className={`px-3 py-2 text-xs uppercase ${TYPE_COLOR[m.type]}`}>
-                          {TYPE_LABEL[m.type]}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono">
-                          {m.type === 'OUT' || m.type === 'WASTE' ? '−' : '+'}
-                          {formatNumber(m.quantity, 3)}
-                        </td>
-                        <td className="px-3 py-2 text-xs text-muted-foreground">
-                          {m.productionCode ?? m.notes ?? '—'}
-                        </td>
-                        <td className="px-3 py-2 text-xs text-muted-foreground">{m.createdByName}</td>
-                        <td className="px-3 py-2 text-xs text-muted-foreground">
-                          {formatDateTime(m.createdAt)}
-                        </td>
-                      </tr>
-                    ))}
+                    {movements.map((m) => {
+                      // Cuánto cambió el stock: "−" en lo que resta, también un ajuste (F27·3).
+                      const delta = stockMovementDelta(m.type, m.quantity);
+                      return (
+                        <tr key={m.id}>
+                          <td className={`px-3 py-2 text-xs uppercase ${TYPE_COLOR[m.type]}`}>
+                            {TYPE_LABEL[m.type]}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono">
+                            {delta < 0 ? '−' : '+'}
+                            {formatNumber(Math.abs(delta), 3)}
+                          </td>
+                          <td className="px-3 py-2 text-xs text-muted-foreground">
+                            {m.productionCode ?? m.notes ?? '—'}
+                          </td>
+                          <td className="px-3 py-2 text-xs text-muted-foreground">
+                            {m.createdByName}
+                          </td>
+                          <td className="px-3 py-2 text-xs text-muted-foreground">
+                            {formatDateTime(m.createdAt)}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -213,4 +219,3 @@ export function MovementsDialog({
     </div>
   );
 }
-

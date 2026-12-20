@@ -10,6 +10,7 @@ interface UserListItem {
   name: string;
   isActive: boolean;
   mustChangePassword: boolean;
+  lockedUntil: string | null;
   role: { id: string; name: string };
   createdAt: string;
 }

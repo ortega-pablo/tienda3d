@@ -37,8 +37,8 @@ export default async function RolesPage() {
         <CardHeader>
           <CardTitle>Matriz de permisos</CardTitle>
           <CardDescription>
-            Tildá los permisos para cada rol y guardá. Los roles del sistema no pueden ser
-            eliminados.
+            Tildá los permisos para cada rol y guardá. Los roles creados acá se renombran y se
+            borran desde su columna; los del sistema, no.
           </CardDescription>
         </CardHeader>
         <CardContent>
