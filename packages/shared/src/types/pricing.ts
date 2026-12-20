@@ -65,6 +65,13 @@ export interface ProductPricingInputs {
   targetMarkupPct: number;
   /** Required only for MARKETPLACE channels (e.g. MELI category fee). */
   marketplaceCommissionPct?: number | null;
+  /**
+   * El nombre de la categoría del producto cuando no tiene markup base, propio
+   * ni heredado: el `targetMarkupPct` llega en 0 porque no hay de dónde sacarlo.
+   * Si tampoco hay una escala ni un markup propio del cliente, el motor cobra
+   * sin ganancia y lo avisa en `warnings` (F27·11).
+   */
+  categoryWithoutMarkup?: string | null;
 }
 
 export interface TierOverrides {
