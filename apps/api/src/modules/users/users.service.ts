@@ -2,8 +2,8 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import * as argon2 from 'argon2';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AuditService } from '@/modules/audit/audit.service';
-import { assertNewPassword } from '../auth/password-policy';
 import { SessionUsers } from '../auth/session-users';
+import { temporaryPasswordWrites } from './temporary-password';
 
 export interface UserListItem {
   id: string;
@@ -149,30 +149,17 @@ export class UsersService {
    * la API solo le deja cambiarla. Cierra todas sus sesiones al instante (sube
    * la versión de la sesión, que invalida sus tokens, y revoca los refresh) y
    * borra los intentos fallidos y el bloqueo, que eran contra la anterior. Sin
-   * mails (D10): el admin se la pasa a la persona.
+   * mails (D10): el admin se la pasa a la persona. Lo mismo hace el comando que
+   * recupera a un admin desde el servidor (F26·2, `temporaryPasswordWrites`).
    */
   async setTemporaryPassword(id: string, password: string, actorId: string): Promise<void> {
-    const user = await this.prisma.user.findUnique({ where: { id }, select: { email: true } });
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { id: true, email: true },
+    });
     if (!user) throw new NotFoundException('Usuario inexistente');
-    assertNewPassword(password, user.email);
 
-    const passwordHash = await argon2.hash(password);
-    await this.prisma.$transaction([
-      this.prisma.user.update({
-        where: { id },
-        data: {
-          passwordHash,
-          mustChangePassword: true,
-          sessionVersion: { increment: 1 },
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-        },
-      }),
-      this.prisma.refreshToken.updateMany({
-        where: { userId: id, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
+    await this.prisma.$transaction(await temporaryPasswordWrites(this.prisma, user, password));
     this.sessionUsers.clear();
     await this.audit.record({
       actorId,
