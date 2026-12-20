@@ -10,6 +10,7 @@ const SETTINGS_ID = 1;
 
 /** Lo que vale mientras el admin no guardó nada (los defaults del schema). */
 const DEFAULTS: EcommerceSettingsDto = {
+  shippingEnabled: true,
   shippingFlatRate: null,
   freeShippingFrom: null,
   pickupEnabled: true,
@@ -72,6 +73,7 @@ export class WebSettingsService {
 
 function toDto(s: EcommerceSettings): EcommerceSettingsDto {
   return {
+    shippingEnabled: s.shippingEnabled,
     shippingFlatRate: s.shippingFlatRate === null ? null : Number(s.shippingFlatRate),
     freeShippingFrom: s.freeShippingFrom === null ? null : Number(s.freeShippingFrom),
     pickupEnabled: s.pickupEnabled,

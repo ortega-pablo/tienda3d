@@ -95,6 +95,8 @@ const CONTRACT: Record<string, Array<[string, string]>> = {
     ['mercadopago_enabled', 'boolean'],
     ['modo_enabled', 'boolean'],
     ['gocuotas_enabled', 'boolean'],
+    // F28·1: el envío a domicilio tiene su switch; sin tarifa, es a coordinar.
+    ['shipping_enabled', 'boolean'],
   ],
 };
 
@@ -128,10 +130,18 @@ describe('[int] Contrato storefront_v1 visto por el lector del sitio', () => {
         expect.any(Array),
       );
     }
-    const [settings] = await reader.$queryRawUnsafe<Array<{ pickup_enabled: boolean }>>(
-      'SELECT * FROM store_settings',
-    );
+    const [settings] = await reader.$queryRawUnsafe<
+      Array<{ pickup_enabled: boolean; shipping_enabled: boolean }>
+    >('SELECT * FROM store_settings');
     expect(settings!.pickup_enabled).toBe(true);
+    expect(settings!.shipping_enabled).toBe(true);
+
+    // El switch del envío llega al sitio (F28·1).
+    await prisma.ecommerceSettings.create({ data: { id: 1, shippingEnabled: false } });
+    const [apagado] = await reader.$queryRawUnsafe<
+      Array<{ pickup_enabled: boolean; shipping_enabled: boolean }>
+    >('SELECT pickup_enabled, shipping_enabled FROM store_settings');
+    expect(apagado).toEqual({ pickup_enabled: true, shipping_enabled: false });
   });
 
   it.each(['users', 'supplier_materials', 'customers', 'quotes', 'web_products', 'web_prices'])(
