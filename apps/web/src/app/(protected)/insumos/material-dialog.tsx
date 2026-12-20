@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Spinner } from '@/components/ui/spinner';
+import { useHasPermission } from '@/components/user-provider';
 import type { MaterialDto, MaterialType, MaterialUnit } from './materials-view';
 
 const TYPES: Array<{ value: MaterialType; label: string }> = [
@@ -114,6 +115,10 @@ export function MaterialDialog({
 }) {
   const [form, setForm] = useState<FormState>(initialFromMaterial(material, parent));
   const [saving, setSaving] = useState(false);
+  // El reabastecimiento es un recargo sobre el costo: lo ve y lo carga quien
+  // tiene "Ver costos y márgenes" (F25·8). Sin él, un insumo nuevo toma el de
+  // por defecto y uno existente conserva el suyo.
+  const canSeeCost = useHasPermission()('pricing:margins:read');
 
   const isFilament = form.type === 'FILAMENT';
   const isVariant = parent != null || !!material?.parentId;
@@ -136,9 +141,7 @@ export function MaterialDialog({
   const save = async () => {
     setSaving(true);
     try {
-      const variantParentId = isVariant
-        ? material?.parentId ?? parent?.id ?? null
-        : null;
+      const variantParentId = isVariant ? (material?.parentId ?? parent?.id ?? null) : null;
 
       const body = {
         name: form.name.trim(),
@@ -151,11 +154,12 @@ export function MaterialDialog({
         // Color belongs to children only; parents leave it null.
         color: isVariant ? form.color.trim() || null : null,
         colorHex: isVariant && form.colorHex ? form.colorHex : null,
-        densityGCm3:
-          isFilament && form.densityGCm3 ? Number(form.densityGCm3) : null,
+        densityGCm3: isFilament && form.densityGCm3 ? Number(form.densityGCm3) : null,
         wastePct: Number(form.wastePct),
         // Variants inherit the parent's replenishmentMarkupPct (set by the parent).
-        ...(isVariant ? {} : { replenishmentMarkupPct: Number(form.replenishmentMarkupPct) }),
+        ...(isVariant || !canSeeCost
+          ? {}
+          : { replenishmentMarkupPct: Number(form.replenishmentMarkupPct) }),
         currentStock: isFilamentParent ? 0 : Number(form.currentStock),
         minStock: isFilamentParent ? 0 : Number(form.minStock),
         lowStockAlert: isFilamentParent ? false : form.lowStockAlert,
@@ -187,7 +191,10 @@ export function MaterialDialog({
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={isVariant ? 'Nombre completo (ej. PLA Grilon · Rojo)' : 'Nombre'} required>
+            <Field
+              label={isVariant ? 'Nombre completo (ej. PLA Grilon · Rojo)' : 'Nombre'}
+              required
+            >
               <Input
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -278,24 +285,24 @@ export function MaterialDialog({
                   disabled={isVariant}
                 />
               </Field>
-              <Field
-                label="Reabastecimiento (%)"
-                hint={
-                  isVariant
-                    ? 'Heredado del filamento padre.'
-                    : 'Recargo sobre el costo bruto para reponer stock. NO es ganancia.'
-                }
-              >
-                <Input
-                  type="number"
-                  step="0.1"
-                  value={form.replenishmentMarkupPct}
-                  onChange={(e) =>
-                    setForm({ ...form, replenishmentMarkupPct: e.target.value })
+              {canSeeCost && (
+                <Field
+                  label="Reabastecimiento (%)"
+                  hint={
+                    isVariant
+                      ? 'Heredado del filamento padre.'
+                      : 'Recargo sobre el costo bruto para reponer stock. NO es ganancia.'
                   }
-                  disabled={isVariant}
-                />
-              </Field>
+                >
+                  <Input
+                    type="number"
+                    step="0.1"
+                    value={form.replenishmentMarkupPct}
+                    onChange={(e) => setForm({ ...form, replenishmentMarkupPct: e.target.value })}
+                    disabled={isVariant}
+                  />
+                </Field>
+              )}
               <Field label="Stock actual">
                 <Input
                   type="number"
@@ -325,22 +332,22 @@ export function MaterialDialog({
                   onChange={(e) => setForm({ ...form, wastePct: e.target.value })}
                 />
               </Field>
-              <Field
-                label="Reabastecimiento (%)"
-                hint="Recargo sobre el costo bruto para reponer stock. NO es ganancia."
-              >
-                <Input
-                  type="number"
-                  step="0.1"
-                  value={form.replenishmentMarkupPct}
-                  onChange={(e) =>
-                    setForm({ ...form, replenishmentMarkupPct: e.target.value })
-                  }
-                />
-              </Field>
+              {canSeeCost && (
+                <Field
+                  label="Reabastecimiento (%)"
+                  hint="Recargo sobre el costo bruto para reponer stock. NO es ganancia."
+                >
+                  <Input
+                    type="number"
+                    step="0.1"
+                    value={form.replenishmentMarkupPct}
+                    onChange={(e) => setForm({ ...form, replenishmentMarkupPct: e.target.value })}
+                  />
+                </Field>
+              )}
               <p className="text-xs text-muted-foreground sm:col-span-2">
                 El padre no acumula stock — agregá variantes (colores) después de guardar.
-                Las variantes heredan el reabastecimiento de este filamento.
+                {canSeeCost && ' Las variantes heredan el reabastecimiento de este filamento.'}
               </p>
             </div>
           )}

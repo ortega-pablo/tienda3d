@@ -166,6 +166,7 @@ export class CustomerPricingService {
       totalCost: costInputs.fabricationPrice + costInputs.otherMaterialsWithReplenishment,
       profitPerUnit: costInputs.fabricationPrice * (effectiveMarkup / 100),
       targetMarkupPct: effectiveMarkup,
+      costWarnings: cost.warnings,
       channels: blocks,
     };
   }

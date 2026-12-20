@@ -125,9 +125,16 @@ describe('[int] Recálculo automático de los precios web', () => {
       },
       fx.userId,
     );
+    // Los precios de un insumo piden además "Ver costos y márgenes" (F25·8).
     token = await accessTokenWith(
       app,
-      ['material:read', 'material:write', 'ecommerce:read', 'ecommerce:write'],
+      [
+        'material:read',
+        'material:write',
+        'pricing:margins:read',
+        'ecommerce:read',
+        'ecommerce:write',
+      ],
       fx.userId,
     );
   });

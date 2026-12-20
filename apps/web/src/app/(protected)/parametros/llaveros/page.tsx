@@ -1,5 +1,5 @@
 import { api } from '@/lib/api-server';
-import { requirePermission } from '@/lib/auth';
+import { hasPermission, requirePermission } from '@/lib/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { KeychainBatchSizeForm } from './keychain-batch-size-form';
 import {
@@ -18,7 +18,10 @@ interface ParamDto {
 const DEFAULT_BATCH_SIZE = 5;
 
 export default async function KeychainConfigPage() {
-  await requirePermission('parameter:read');
+  const user = await requirePermission('parameter:read');
+  // El markup de cada escala pide "Ver costos y márgenes" (F25·8): sin él, la
+  // API no lo manda y la tarjeta no aparece.
+  const canSeeMargins = hasPermission(user, 'pricing:margins:read');
 
   const [scaleTiers, defaults, params, filaments, materials] = await Promise.all([
     api<KeychainScaleTierDto[]>('/keychain-scale-tiers'),
@@ -39,8 +42,9 @@ export default async function KeychainConfigPage() {
       <header>
         <h1 className="text-3xl font-bold">Configuración de llaveros</h1>
         <p className="text-muted-foreground">
-          Parametrización del flujo de cotización de llaveros: tamaño del batch, escala de markups y
-          valores precargados en cada cotización nueva.
+          {canSeeMargins
+            ? 'Parametrización del flujo de cotización de llaveros: tamaño del batch, escala de markups y valores precargados en cada cotización nueva.'
+            : 'Parametrización del flujo de cotización de llaveros: tamaño del batch y valores precargados en cada cotización nueva.'}
         </p>
       </header>
 
@@ -57,19 +61,21 @@ export default async function KeychainConfigPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Markups por escala</CardTitle>
-          <CardDescription>
-            Escala fija y contigua de 5 tramos (1-4, 5-24, 25-49, 50-99, 100+) del cotizador de
-            llaveros personalizados. Las tandas completas usan el markup de la escala de la cantidad
-            total y los sueltos el de 1-4. Solo se edita el markup.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <KeychainScaleTiersForm initial={scaleTiers} />
-        </CardContent>
-      </Card>
+      {canSeeMargins && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Markups por escala</CardTitle>
+            <CardDescription>
+              Escala fija y contigua de 5 tramos (1-4, 5-24, 25-49, 50-99, 100+) del cotizador de
+              llaveros personalizados. Las tandas completas usan el markup de la escala de la
+              cantidad total y los sueltos el de 1-4. Solo se edita el markup.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <KeychainScaleTiersForm initial={scaleTiers} />
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
