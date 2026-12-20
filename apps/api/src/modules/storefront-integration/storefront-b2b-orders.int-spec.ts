@@ -298,6 +298,52 @@ describe('[int] Pedidos B2B de la tienda', () => {
     }
   });
 
+  it('el rechazo lleva su motivo al aviso y al detalle; sin motivo va null (F28·10)', async () => {
+    const { body: placed } = await post(body()).expect(201);
+    await prisma.outboxEvent.deleteMany();
+    const status = (payload: object) =>
+      request(app.getHttpServer())
+        .patch(`/quotes/${placed.id}/status`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(payload);
+    const note = 'No tenemos el color Negro hasta enero.';
+
+    const rejected = await status({ status: 'REJECTED', rejectionNote: `  ${note}  ` }).expect(200);
+    expect(rejected.body.rejectionNote).toBe(note);
+    // Volver a borrador borra el motivo: el que vale es el del último rechazo.
+    expect((await status({ status: 'DRAFT' }).expect(200)).body.rejectionNote).toBeNull();
+    // Sin motivo (o en blanco), el rechazo queda sin nota.
+    await status({ status: 'REJECTED', rejectionNote: '   ' }).expect(200);
+
+    const sent = await prisma.outboxEvent.findMany({
+      where: { type: 'b2b_order.status_changed' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(sent.map((e) => e.payload)).toEqual([
+      expect.objectContaining({ status: 'REJECTED', rejectionNote: note }),
+      expect.objectContaining({ status: 'DRAFT', rejectionNote: null }),
+      expect.objectContaining({ status: 'REJECTED', rejectionNote: null }),
+    ]);
+    const quote = await prisma.quote.findUniqueOrThrow({ where: { id: placed.id } });
+    expect(quote.rejectionNote).toBeNull();
+    const audit = await prisma.auditLog.findFirst({
+      where: { entityId: placed.id, action: 'status-change' },
+      orderBy: { at: 'asc' },
+    });
+    expect(audit?.after).toEqual({ status: 'REJECTED', rejectionNote: note });
+  });
+
+  it('el motivo va solo con el rechazo: con otro estado, 400', async () => {
+    const { body: placed } = await post(body()).expect(201);
+    await request(app.getHttpServer())
+      .patch(`/quotes/${placed.id}/status`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status: 'ACCEPTED', rejectionNote: 'Sobra.' })
+      .expect(400);
+    const quote = await prisma.quote.findUniqueOrThrow({ where: { id: placed.id } });
+    expect(quote.status).toBe(QuoteStatus.SENT);
+  });
+
   it('una cotización que no vino de la tienda no le avisa nada', async () => {
     const { body: placed } = await post(body()).expect(201);
     await prisma.quote.update({ where: { id: placed.id }, data: { externalId: null } });

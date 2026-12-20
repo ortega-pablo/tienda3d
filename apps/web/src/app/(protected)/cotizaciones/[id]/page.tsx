@@ -292,6 +292,14 @@ export default async function QuoteDetailPage({ params }: { params: Promise<{ id
                 <p className="mt-1 text-sm">{quote.notes}</p>
               </div>
             )}
+            {quote.rejectionNote && (
+              <div className="border-t pt-2">
+                <div className="text-xs text-muted-foreground">
+                  Motivo del rechazo{quote.fromStore && ' · le llegó al cliente'}
+                </div>
+                <p className="mt-1 whitespace-pre-line text-sm">{quote.rejectionNote}</p>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

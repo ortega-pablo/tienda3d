@@ -89,6 +89,11 @@ export const quotePreviewSchema = z.object({
 
 export const quoteStatusUpdateSchema = z.object({
   status: quoteStatusSchema,
+  /**
+   * Por qué se rechaza (F28·10, D42): solo con `REJECTED`. En un pedido de la
+   * tienda le llega al cliente por mail y en Mi cuenta.
+   */
+  rejectionNote: z.string().trim().max(1000).optional(),
 });
 
 export const quoteListQuerySchema = z.object({

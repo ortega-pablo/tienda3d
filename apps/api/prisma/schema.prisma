@@ -554,8 +554,11 @@ model Quote {
   discount Decimal @default(0) @db.Decimal(14, 2)
   total    Decimal @default(0) @db.Decimal(14, 2)
 
-  validUntil DateTime?
-  notes      String?
+  validUntil    DateTime?
+  notes         String?
+  /// Por qué se rechazó (F28·10, D42): en un pedido de la tienda le llega al cliente.
+  /// Null si no está rechazada o se rechazó sin motivo.
+  rejectionNote String?
 
   /// Pedido B2B de la tienda (F21·3): el id del pedido en el sitio. Null: la hizo el equipo.
   externalId  String?  @unique
