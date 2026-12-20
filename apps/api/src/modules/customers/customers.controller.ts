@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import {
   MARGINS_PERMISSION,
+  MONTHLY_CLOSE_PERMISSION,
   NO_INVOICE_PERMISSION,
   Permissions,
   STORE_CATALOG_PERMISSION,
@@ -184,14 +185,15 @@ export class CustomersController {
   }
 
   /**
-   * Endpoint manual para correr el cierre mensual. El cron lo ejecuta solo
-   * automáticamente; este endpoint sirve para testing y para correr el cierre
-   * manualmente si el cron falla.
+   * El cierre mensual a mano: el botón "Correr el cierre mensual" de Clientes.
+   * El cron lo corre solo el día 1; esto sirve para correrlo si el cron falló.
+   * Devuelve el resumen (evaluados, suspendidos y el detalle de cada uno).
    *
    * Acepta opcionalmente `?asOf=YYYY-MM-DD` para simular una fecha distinta.
-   * Permiso: solo admin (`customer:write` ya es suficientemente restrictivo).
+   * Puede suspender el mayoreo de un cliente: pide "Correr el cierre mensual"
+   * (F26·6, D33), que de entrada tiene solo el admin, y no `customer:write`.
    */
-  @Permissions('customer:write')
+  @Permissions(MONTHLY_CLOSE_PERMISSION)
   @Post('cron/monthly-close')
   runMonthlyClose(@Query('asOf') asOf?: string) {
     const referenceDate = asOf ? new Date(asOf) : new Date();

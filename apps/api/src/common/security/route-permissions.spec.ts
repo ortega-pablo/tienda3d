@@ -68,11 +68,12 @@ describe('permisos de los endpoints', () => {
    * `seedRoles` borraba y recreaba, correr el seed dejaba a todos los roles sin
    * acceso al módulo de clientes.
    *
-   * Todo permiso que exija un endpoint tiene que existir en el seed.
+   * Todo permiso que exija un endpoint tiene que existir en el seed. Las
+   * claves pueden llevar guiones (`customer:monthly-close`, F26·6).
    */
   it('todo permiso exigido por un endpoint existe en el catálogo del seed', () => {
     const seed = readFileSync(SEED_PATH, 'utf8');
-    const seeded = new Set([...seed.matchAll(/'([a-z]+:[a-z:]+)'/g)].map((m) => m[1]!));
+    const seeded = new Set([...seed.matchAll(/'([a-z]+:[a-z:-]+)'/g)].map((m) => m[1]!));
     const used = new Set(routes.flatMap((r) => r.permissions));
     const missing = [...used].filter((p) => !seeded.has(p)).sort();
     expect(missing).toEqual([]);
