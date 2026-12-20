@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   Param,
@@ -48,6 +49,7 @@ const inputSchema = z.object({
    * cubrir importaciones con costo de oportunidad alto.
    */
   replenishmentMarkupPct: z.number().min(0).max(500).optional(),
+  /** El stock inicial: solo al darlo de alta, y queda como su primer movimiento (F27·3). */
   currentStock: z.number().min(0).optional(),
   minStock: z.number().min(0).optional(),
   lowStockAlert: z.boolean().optional(),
@@ -55,7 +57,22 @@ const inputSchema = z.object({
   imageUrl: z.string().url().nullable().optional(),
 });
 
-const updateSchema = inputSchema.partial().extend({ isActive: z.boolean().optional() });
+/**
+ * El stock de un insumo cambia solo con un movimiento (F27·3): con "Ajustar
+ * stock" (`stock-adjust`, que pide `stock:write`) o, al darlo de alta, con su
+ * stock inicial. Editar el insumo no lo toca, así tampoco pisa un consumo que
+ * pasó con el formulario abierto: si el pedido lo trae, es un 400.
+ */
+export const STOCK_NOT_EDITABLE =
+  'El stock actual no se cambia al editar el insumo: usá «Ajustar stock», que deja el movimiento en el historial.';
+
+const updateSchema = inputSchema
+  .omit({ currentStock: true })
+  .partial()
+  .extend({
+    isActive: z.boolean().optional(),
+    currentStock: z.undefined({ errorMap: () => ({ message: STOCK_NOT_EDITABLE }) }).optional(),
+  });
 
 const stockAdjustSchema = z.object({
   delta: z.number(),
@@ -104,7 +121,12 @@ export class MaterialsController {
     @CurrentUser() user: AccessPayload,
   ) {
     assertCanChangeMargins(body, MATERIAL_COST_FIELDS, canSeeMargins(user));
-    return forUser(await this.materials.create(body), user);
+    // El stock inicial deja un movimiento, como "Ajustar stock": lo carga quien
+    // puede ajustar el stock (F27·3).
+    if (body.currentStock && !user.permissions.includes('stock:write')) {
+      throw new ForbiddenException('Permiso requerido: stock:write');
+    }
+    return forUser(await this.materials.create(body, user.sub), user);
   }
 
   @Permissions('material:write')

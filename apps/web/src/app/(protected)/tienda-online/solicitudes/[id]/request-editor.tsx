@@ -13,9 +13,14 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { REQUEST_STATUS } from '../request-labels';
 
-/** Estado y nota interna de la solicitud. El estado lo ve el cliente en Mi cuenta (F15·4). */
+/**
+ * Estado y nota interna de la solicitud. El estado lo ve el cliente en Mi cuenta (F15·4).
+ * "Cotizada" pide su cotización enviada: pasa sola al enviarla (F28·5, D37).
+ */
 export function RequestEditor({ request }: { request: WebQuoteRequestDetailDto }) {
   const router = useRouter();
+  const quoteSent = request.quote !== null && request.quote.status !== 'DRAFT';
+  const canMarkQuoted = quoteSent || request.status === 'QUOTED';
   const [status, setStatus] = useState<WebQuoteRequestStatusValue>(request.status);
   const [note, setNote] = useState(request.adminNote);
   const [saving, setSaving] = useState(false);
@@ -52,11 +57,17 @@ export function RequestEditor({ request }: { request: WebQuoteRequestDetailDto }
             onChange={(e) => setStatus(e.target.value as WebQuoteRequestStatusValue)}
           >
             {Object.entries(REQUEST_STATUS).map(([value, s]) => (
-              <option key={value} value={value}>
+              <option key={value} value={value} disabled={value === 'QUOTED' && !canMarkQuoted}>
                 {s.label}
               </option>
             ))}
           </Select>
+          {!quoteSent && (
+            <p className="text-xs text-muted-foreground">
+              Pasa a Cotizada sola cuando enviás su cotización: al cliente le llega por mail y la ve
+              en Mis solicitudes.
+            </p>
+          )}
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="sol-nota">Nota interna</Label>

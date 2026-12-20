@@ -14,12 +14,14 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 
 type Form = Omit<EcommerceSettingsInput, 'shippingFlatRate' | 'freeShippingFrom'> & {
-  /** Texto del input: vacío = no se ofrece. */
+  /** Texto del input: vacío = el envío es a coordinar. */
   shippingFlatRate: string;
+  /** Texto del input: vacío = nunca es gratis. */
   freeShippingFrom: string;
 };
 
 const toForm = (s: EcommerceSettingsDto): Form => ({
+  shippingEnabled: s.shippingEnabled,
   shippingFlatRate: s.shippingFlatRate == null ? '' : String(s.shippingFlatRate),
   freeShippingFrom: s.freeShippingFrom == null ? '' : String(s.freeShippingFrom),
   pickupEnabled: s.pickupEnabled,
@@ -88,12 +90,19 @@ export function SettingsForm({ initial }: { initial: EcommerceSettingsDto }) {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Envío</CardTitle>
+            <CardTitle>Envío a domicilio</CardTitle>
             <CardDescription>
-              Tarifa plana a todo el país. Vacío: no se ofrece envío.
+              Tarifa plana a todo el país. Sin costo cargado, el envío es a coordinar: se le
+              confirma al cliente antes de despacharlo.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <Switch
+              checked={form.shippingEnabled}
+              onCheckedChange={(v) => set('shippingEnabled', v)}
+              disabled={disabled}
+              label="Ofrecer envío a domicilio"
+            />
             <div className="space-y-1.5">
               <Label htmlFor="aj-envio">Costo del envío ($)</Label>
               <Input
@@ -102,7 +111,7 @@ export function SettingsForm({ initial }: { initial: EcommerceSettingsDto }) {
                 value={form.shippingFlatRate}
                 onChange={(e) => set('shippingFlatRate', e.target.value)}
                 disabled={disabled}
-                placeholder="Sin envío"
+                placeholder="A coordinar"
               />
             </div>
             <div className="space-y-1.5">

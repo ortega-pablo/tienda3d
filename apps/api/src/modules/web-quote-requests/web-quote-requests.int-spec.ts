@@ -103,6 +103,56 @@ describe('[int] Solicitudes de personalización en el panel', () => {
   const get = (path: string, auth = token) =>
     http().get(`/web-quote-requests${path}`).set('Authorization', `Bearer ${auth}`);
 
+  /** Una cotización a medida armada desde la solicitud, como el formulario del panel. */
+  const quoteFor = (webQuoteRequestId: string, customerId?: string) =>
+    http()
+      .post('/quotes')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        customerId,
+        customerName: 'Ana Prueba',
+        channelId: fx.channelId,
+        customerNotes: 'Un soporte para auriculares con mi nombre grabado.',
+        webQuoteRequestId,
+        items: [
+          {
+            type: 'ADHOC',
+            description: 'Soporte de auriculares',
+            quantity: 1,
+            payload: {
+              pieces: [
+                { name: 'Soporte', grams: 60, printMinutes: 120, filamentId: fx.filamentId },
+              ],
+              materials: [],
+              assemblyMinutes: 5,
+              managementMinutes: 5,
+            },
+          },
+        ],
+      });
+  const quoteStatus = (quoteId: string, status: string) =>
+    http()
+      .patch(`/quotes/${quoteId}/status`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ status });
+  const patchRequest = (id: string, body: object) =>
+    http().patch(`/web-quote-requests/${id}`).set('Authorization', `Bearer ${token}`).send(body);
+  /** Los avisos de la solicitud que van al sitio, en orden. */
+  const notices = async () =>
+    (
+      await prisma.outboxEvent.findMany({
+        where: { type: 'quote_request.status_changed' },
+        orderBy: { createdAt: 'asc' },
+      })
+    ).map((e) => e.payload as Record<string, unknown>);
+  /** Una solicitud recibida, con su cotización en borrador y los avisos en cero. */
+  const withDraftQuote = async () => {
+    const id = await receive();
+    const created = await quoteFor(id).expect(201);
+    await prisma.outboxEvent.deleteMany();
+    return { id, quoteId: created.body.id as string, code: created.body.code as string };
+  };
+
   it('lista, detalle, contador de nuevas y descarga del archivo', async () => {
     const id = await receive();
     await receive('qr-2', false);
@@ -169,11 +219,11 @@ describe('[int] Solicitudes de personalización en el panel', () => {
     expect(sent.map((e) => [e.type, e.payload])).toEqual([
       [
         'quote_request.status_changed',
-        { externalId: 'qr-1', status: 'IN_REVIEW', changedAt: expect.any(String) },
+        { externalId: 'qr-1', status: 'IN_REVIEW', quote: null, changedAt: expect.any(String) },
       ],
       [
         'quote_request.status_changed',
-        { externalId: 'qr-1', status: 'DISCARDED', changedAt: expect.any(String) },
+        { externalId: 'qr-1', status: 'DISCARDED', quote: null, changedAt: expect.any(String) },
       ],
     ]);
   });
@@ -181,58 +231,167 @@ describe('[int] Solicitudes de personalización en el panel', () => {
   it('de una solicitud sale una cotización R-AAAA-NNNN vinculada a ella y al cliente', async () => {
     const id = await receive();
     const { customerId } = await prisma.webQuoteRequest.findUniqueOrThrow({ where: { id } });
-    const quote = (webQuoteRequestId: string) =>
-      http()
-        .post('/quotes')
-        .set('Authorization', `Bearer ${token}`)
-        .send({
-          customerId,
-          customerName: 'Ana Prueba',
-          channelId: fx.channelId,
-          customerNotes: 'Un soporte para auriculares con mi nombre grabado.',
-          webQuoteRequestId,
-          items: [
-            {
-              type: 'ADHOC',
-              description: 'Soporte de auriculares',
-              quantity: 1,
-              payload: {
-                pieces: [
-                  { name: 'Soporte', grams: 60, printMinutes: 120, filamentId: fx.filamentId },
-                ],
-                materials: [],
-                assemblyMinutes: 5,
-                managementMinutes: 5,
-              },
-            },
-          ],
-        });
 
     await prisma.outboxEvent.deleteMany();
-    const created = await quote(id).expect(201);
+    const created = await quoteFor(id, customerId).expect(201);
     expect(created.body.code).toMatch(/^R-\d{4}-\d{4}$/);
-    // Cotizada: el cliente lo ve en Mi cuenta (F15·4).
-    expect(
-      (
-        await prisma.outboxEvent.findFirstOrThrow({
-          where: { type: 'quote_request.status_changed' },
-        })
-      ).payload,
-    ).toMatchObject({ externalId: 'qr-1', status: 'QUOTED' });
+    expect(created.body.webQuoteRequestId).toBe(id);
     expect(await prisma.quote.findUniqueOrThrow({ where: { id: created.body.id } })).toMatchObject({
       customerId,
+      status: 'DRAFT',
     });
+    // En borrador, la solicitud queda En análisis, no Cotizada (F28·5, D37).
+    expect(await notices()).toEqual([
+      { externalId: 'qr-1', status: 'IN_REVIEW', quote: null, changedAt: expect.any(String) },
+    ]);
     const detail = await get(`/${id}`).expect(200);
     expect(detail.body).toMatchObject({
-      status: 'QUOTED',
+      status: 'IN_REVIEW',
       quoteCode: created.body.code,
-      quote: { id: created.body.id, code: created.body.code },
+      quote: { id: created.body.id, code: created.body.code, status: 'DRAFT' },
     });
+    const fromQuote = await http()
+      .get(`/quotes/${created.body.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(fromQuote.body.webQuoteRequestId).toBe(id);
 
     // Una sola cotización por solicitud, y sin gastar un código.
-    await quote(id).expect(409);
+    await quoteFor(id, customerId).expect(409);
     expect(await prisma.quote.count()).toBe(1);
-    await quote('no-existe').expect(404);
+    await quoteFor('no-existe').expect(404);
+  });
+
+  it('pasa a Cotizada recién al enviar su cotización, y el aviso lleva total y validez (F28·5)', async () => {
+    const { id, quoteId, code } = await withDraftQuote();
+    const quote = await prisma.quote.findUniqueOrThrow({ where: { id: quoteId } });
+
+    await quoteStatus(quoteId, 'SENT').expect(200);
+    expect((await get(`/${id}`).expect(200)).body).toMatchObject({
+      status: 'QUOTED',
+      quote: { id: quoteId, status: 'SENT' },
+    });
+    expect(await notices()).toEqual([
+      {
+        externalId: 'qr-1',
+        status: 'QUOTED',
+        quote: {
+          code,
+          status: 'SENT',
+          totalCents: Math.round(Number(quote.total) * 100),
+          validUntil: quote.validUntil!.toISOString(),
+        },
+        changedAt: expect.any(String),
+      },
+    ]);
+    expect(Number(quote.total)).toBeGreaterThan(0);
+  });
+
+  it('vuelta a borrador sale de Cotizada; vencida o rechazada, la tienda lo sabe (F28·5)', async () => {
+    const { id, quoteId } = await withDraftQuote();
+    const statusOf = async () =>
+      (await prisma.webQuoteRequest.findUniqueOrThrow({ where: { id } })).status;
+
+    // Vencer un borrador que nunca se mandó: el cliente no tiene nada que ver.
+    await quoteStatus(quoteId, 'EXPIRED').expect(200);
+    expect(await statusOf()).toBe('IN_REVIEW');
+    expect(await notices()).toEqual([]);
+    await quoteStatus(quoteId, 'DRAFT').expect(200);
+    expect(await notices()).toEqual([]);
+
+    for (const step of ['SENT', 'DRAFT', 'SENT', 'EXPIRED', 'DRAFT', 'SENT', 'REJECTED']) {
+      await quoteStatus(quoteId, step).expect(200);
+    }
+    expect(await statusOf()).toBe('QUOTED');
+    const sent = await notices();
+    expect(
+      sent.map((n) => [n.status, (n.quote as { status: string } | null)?.status ?? null]),
+    ).toEqual([
+      ['QUOTED', 'SENT'],
+      ['IN_REVIEW', null],
+      ['QUOTED', 'SENT'],
+      ['QUOTED', 'EXPIRED'],
+      ['IN_REVIEW', null],
+      ['QUOTED', 'SENT'],
+      ['QUOTED', 'REJECTED'],
+    ]);
+
+    // Si el taller la descartó a mano, lo que siga con la cotización no le llega.
+    await quoteStatus(quoteId, 'DRAFT').expect(200);
+    await quoteStatus(quoteId, 'SENT').expect(200);
+    await patchRequest(id, { status: 'DISCARDED' }).expect(200);
+    await prisma.outboxEvent.deleteMany();
+    await quoteStatus(quoteId, 'ACCEPTED').expect(200);
+    expect(await statusOf()).toBe('DISCARDED');
+    expect(await notices()).toEqual([]);
+  });
+
+  it('a mano no se marca Cotizada sin su cotización enviada (F28·5)', async () => {
+    const bare = await receive('qr-sin-cotizacion');
+    await patchRequest(bare, { status: 'QUOTED' })
+      .expect(409)
+      .expect(({ body }) =>
+        expect(body.message).toBe('Para marcarla Cotizada, primero enviá su cotización.'),
+      );
+
+    const { id, quoteId, code } = await withDraftQuote();
+    await patchRequest(id, { status: 'QUOTED' }).expect(409);
+    expect(await notices()).toEqual([]);
+
+    await quoteStatus(quoteId, 'SENT').expect(200);
+    await patchRequest(id, { status: 'IN_REVIEW' }).expect(200);
+    // Ya Cotizada, guardar la nota no se frena.
+    await patchRequest(id, { status: 'QUOTED', adminNote: 'Se la mandamos.' }).expect(200);
+    await patchRequest(id, { status: 'QUOTED', adminNote: 'Otra nota.' }).expect(200);
+    const sent = await notices();
+    expect(sent.map((n) => [n.status, n.quote])).toEqual([
+      ['QUOTED', expect.objectContaining({ code, status: 'SENT' })],
+      ['IN_REVIEW', null],
+      ['QUOTED', expect.objectContaining({ code, status: 'SENT' })],
+    ]);
+  });
+
+  it('el PDF de la cotización, solo para la cuenta que la pidió y con la cotización enviada (F28·5)', async () => {
+    const { quoteId, code } = await withDraftQuote();
+    const pdf = (account = 'web-ana', request = 'qr-1', auth = key) =>
+      http()
+        .get(`/integrations/storefront/v1/customers/${account}/quote-requests/${request}/quote.pdf`)
+        .set('Authorization', `Bearer ${auth}`)
+        .buffer(true)
+        .parse((res, done) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => done(null, Buffer.concat(chunks)));
+        });
+
+    await pdf().expect(404);
+    await quoteStatus(quoteId, 'SENT').expect(200);
+    const res = await pdf().expect(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toBe(`attachment; filename="${code}.pdf"`);
+    expect((res.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+
+    // De otra cuenta, o una solicitud que no existe: 404, sin decir por qué.
+    await pdf('web-otra').expect(404);
+    await pdf('web-ana', 'qr-otra').expect(404);
+
+    // Sin el alcance de lectura, 403.
+    const writeOnly = generateIntegrationKey();
+    await prisma.integrationClient.create({
+      data: {
+        name: 'solo-escritura',
+        keyHash: writeOnly.hash,
+        keyPrefix: writeOnly.prefix,
+        scopes: ['quote-requests:write'],
+      },
+    });
+    await pdf('web-ana', 'qr-1', writeOnly.key).expect(403);
+
+    // Vencida, el cliente la sigue pudiendo bajar; vuelta a borrador, no.
+    await quoteStatus(quoteId, 'EXPIRED').expect(200);
+    await pdf().expect(200);
+    await quoteStatus(quoteId, 'DRAFT').expect(200);
+    await pdf().expect(404);
   });
 
   it('sin ecommerce:orders no se ve nada', async () => {

@@ -210,6 +210,7 @@ describe('[int] Vistas storefront_v1', () => {
         mercadopago_enabled: true,
         modo_enabled: false,
         gocuotas_enabled: false,
+        shipping_enabled: true,
       },
     ]);
     await prisma.ecommerceSettings.create({
@@ -218,7 +219,11 @@ describe('[int] Vistas storefront_v1', () => {
     const [settings] = await view<{ shipping_flat_rate_cents: number; pickup_enabled: boolean }>(
       'store_settings',
     );
-    expect(settings).toMatchObject({ shipping_flat_rate_cents: 450050, pickup_enabled: false });
+    expect(settings).toMatchObject({
+      shipping_flat_rate_cents: 450050,
+      pickup_enabled: false,
+      shipping_enabled: true,
+    });
   });
 
   it('una categoría hija de una madre inactiva no aparece', async () => {

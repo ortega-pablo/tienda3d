@@ -1,8 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import { Boxes } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
+import { formatNumber } from '@/lib/format';
 import { handleApiError } from '@/lib/handle-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,6 +42,7 @@ interface FormState {
   densityGCm3: string;
   wastePct: string;
   replenishmentMarkupPct: string;
+  /** Solo al darlo de alta: el stock inicial (F27·3). */
   currentStock: string;
   minStock: string;
   lowStockAlert: boolean;
@@ -107,18 +110,26 @@ export function MaterialDialog({
   parent,
   onClose,
   onSaved,
+  onAdjustStock,
 }: {
   material: MaterialDto | null;
   parent: MaterialDto | null;
   onClose: () => void;
   onSaved: (m: MaterialDto, isNew: boolean) => void;
+  /** Abre "Stock" del insumo que se edita, para ajustarlo sin cerrar el formulario. */
+  onAdjustStock?: () => void;
 }) {
   const [form, setForm] = useState<FormState>(initialFromMaterial(material, parent));
   const [saving, setSaving] = useState(false);
+  const can = useHasPermission();
   // El reabastecimiento es un recargo sobre el costo: lo ve y lo carga quien
   // tiene "Ver costos y márgenes" (F25·8). Sin él, un insumo nuevo toma el de
   // por defecto y uno existente conserva el suyo.
-  const canSeeCost = useHasPermission()('pricing:margins:read');
+  const canSeeCost = can('pricing:margins:read');
+  // El stock cambia solo con un movimiento (F27·3): al editar se ve y se ajusta
+  // con "Ajustar stock"; al crear, el stock inicial queda como el primer
+  // movimiento, y lo carga quien puede ajustar el stock.
+  const canAdjustStock = can('stock:write');
 
   const isFilament = form.type === 'FILAMENT';
   const isVariant = parent != null || !!material?.parentId;
@@ -160,7 +171,10 @@ export function MaterialDialog({
         ...(isVariant || !canSeeCost
           ? {}
           : { replenishmentMarkupPct: Number(form.replenishmentMarkupPct) }),
-        currentStock: isFilamentParent ? 0 : Number(form.currentStock),
+        // El stock no viaja al editar: la API lo rechaza (F27·3).
+        ...(material || isFilamentParent || !canAdjustStock
+          ? {}
+          : { currentStock: Number(form.currentStock) }),
         minStock: isFilamentParent ? 0 : Number(form.minStock),
         lowStockAlert: isFilamentParent ? false : form.lowStockAlert,
         notes: form.notes.trim() || null,
@@ -303,14 +317,45 @@ export function MaterialDialog({
                   />
                 </Field>
               )}
-              <Field label="Stock actual">
-                <Input
-                  type="number"
-                  step="0.001"
-                  value={form.currentStock}
-                  onChange={(e) => setForm({ ...form, currentStock: e.target.value })}
-                />
-              </Field>
+              {material ? (
+                <Field
+                  label="Stock actual"
+                  hint={
+                    canAdjustStock
+                      ? 'Se cambia con «Ajustar stock», que deja el movimiento en el historial.'
+                      : 'Lo ajusta, desde «Stock», quien tiene permiso para ajustar el stock.'
+                  }
+                >
+                  <div className="flex gap-2">
+                    <Input
+                      value={`${formatNumber(material.currentStock, 3)} ${material.unit.toLowerCase()}`}
+                      readOnly
+                      disabled
+                    />
+                    {canAdjustStock && onAdjustStock && (
+                      <Button type="button" variant="outline" onClick={onAdjustStock}>
+                        <Boxes className="h-4 w-4" />
+                        Ajustar stock
+                      </Button>
+                    )}
+                  </div>
+                </Field>
+              ) : (
+                canAdjustStock && (
+                  <Field
+                    label="Stock inicial"
+                    hint="Queda como el primer movimiento del historial."
+                  >
+                    <Input
+                      type="number"
+                      step="0.001"
+                      min="0"
+                      value={form.currentStock}
+                      onChange={(e) => setForm({ ...form, currentStock: e.target.value })}
+                    />
+                  </Field>
+                )
+              )}
               <Field label="Stock mínimo">
                 <Input
                   type="number"

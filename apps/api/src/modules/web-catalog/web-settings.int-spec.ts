@@ -1,12 +1,28 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
+import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
+import { TEST_DATABASE_URL } from '../../../test/db-url';
 import { accessTokenWith, seedFixtures, truncateAll } from '../../../test/harness';
+
+const MIGRATION = join(
+  __dirname,
+  '../../../prisma/migrations/20261220030000_envio_a_domicilio/migration.sql',
+);
+
+/** Lo que lee el sitio del envío y el retiro (storefront_v1.store_settings). */
+type ShippingView = {
+  shipping_enabled: boolean;
+  shipping_flat_rate_cents: number | null;
+  pickup_enabled: boolean;
+};
 
 /**
  * F5·8: las condiciones de venta se guardan en el sistema. Se prueba por HTTP
@@ -18,6 +34,7 @@ describe('[int] PUT /web-catalog/settings', () => {
   let token: string;
 
   const valid = {
+    shippingEnabled: true,
     shippingFlatRate: 4500,
     freeShippingFrom: 60000.5,
     pickupEnabled: true,
@@ -31,7 +48,9 @@ describe('[int] PUT /web-catalog/settings', () => {
     app = moduleRef.createNestApplication();
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    // Escucha una vez en un puerto propio: si supertest abre uno al azar por
+    // pedido, en macOS puede caer en uno ocupado y el pedido da 404.
+    await app.listen(0, '127.0.0.1');
     prisma = app.get(PrismaService);
   });
 
@@ -57,6 +76,7 @@ describe('[int] PUT /web-catalog/settings', () => {
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
     expect(res.body).toMatchObject({
+      shippingEnabled: true,
       pickupEnabled: true,
       updatedAt: null,
     });
@@ -84,7 +104,8 @@ describe('[int] PUT /web-catalog/settings', () => {
     ['un monto negativo', { shippingFlatRate: -1 }, 'shippingFlatRate'],
     ['un monto con tres decimales', { freeShippingFrom: 10.005 }, 'freeShippingFrom'],
     ['un email inválido', { notificationEmail: 'pedidos@' }, 'notificationEmail'],
-    ['sin retiro ni envío', { pickupEnabled: false, shippingFlatRate: null }, 'pickupEnabled'],
+    ['sin retiro ni envío', { pickupEnabled: false, shippingEnabled: false }, 'pickupEnabled'],
+    ['sin decir si hay envío', { shippingEnabled: undefined }, 'shippingEnabled'],
     ['un medio de pago (van aparte, F22·2)', { bankTransferEnabled: true }, ''],
   ])('rechaza %s', async (_caso, cambio, campo) => {
     const res = await put({ ...valid, ...cambio }).expect(400);
@@ -94,6 +115,96 @@ describe('[int] PUT /web-catalog/settings', () => {
     }
     expect(await prisma.ecommerceSettings.count()).toBe(0);
   });
+
+  const shippingView = async () =>
+    (
+      await prisma.$queryRaw<ShippingView[]>`
+        SELECT shipping_enabled, shipping_flat_rate_cents, pickup_enabled
+        FROM storefront_v1.store_settings`
+    )[0];
+
+  it('con el envío apagado el sitio solo ve el retiro, y la tarifa queda guardada (F28·1)', async () => {
+    await put(valid).expect(200);
+    await prisma.outboxEvent.deleteMany();
+
+    const res = await put({ ...valid, shippingEnabled: false }).expect(200);
+    expect(res.body).toMatchObject({ shippingEnabled: false, shippingFlatRate: 4500 });
+    expect(await shippingView()).toEqual({
+      shipping_enabled: false,
+      shipping_flat_rate_cents: 450000,
+      pickup_enabled: true,
+    });
+    // El sitio se entera en el momento, como con cualquier ajuste.
+    const [aviso] = await prisma.outboxEvent.findMany({ where: { type: 'catalog.changed' } });
+    expect(aviso?.payload).toMatchObject({ scope: 'settings', ids: [] });
+  });
+
+  it('prendido y sin tarifa, el envío es a coordinar: alcanza aunque no haya retiro (F28·1)', async () => {
+    await put({
+      ...valid,
+      shippingFlatRate: null,
+      freeShippingFrom: null,
+      pickupEnabled: false,
+    }).expect(200);
+    expect(await shippingView()).toEqual({
+      shipping_enabled: true,
+      shipping_flat_rate_cents: null,
+      pickup_enabled: false,
+    });
+  });
+
+  it.each([
+    ['con tarifa y sin retiro', 4500, false, 450000],
+    ['sin tarifa, a coordinar', null, true, null],
+  ])(
+    'la migración deja el envío como estaba en una tienda %s (F28·1)',
+    async (_caso, tarifa, retiro, centavos) => {
+      // De a una sentencia, como en las demás pruebas de migraciones.
+      const statements = readFileSync(MIGRATION, 'utf8')
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('--'))
+        .join('\n')
+        .split(';')
+        .map((st) => st.trim())
+        .filter(Boolean);
+      let visto: ShippingView[] = [];
+      // Con el dueño del esquema, como `migrate deploy`: la base vuelve a como
+      // estaba antes de la migración y, al final, se deshace todo (el DDL de
+      // Postgres es transaccional).
+      const owner = new PrismaClient({ datasources: { db: { url: TEST_DATABASE_URL } } });
+      try {
+        await expect(
+          owner.$transaction(
+            async (tx) => {
+              await tx.$executeRawUnsafe('DROP VIEW storefront_v1.store_settings');
+              await tx.$executeRawUnsafe(
+                'ALTER TABLE "ecommerce_settings" DROP COLUMN "shippingEnabled"',
+              );
+              await tx.$executeRawUnsafe(
+                `INSERT INTO "ecommerce_settings" ("id", "shippingFlatRate", "pickupEnabled", "updatedAt")
+                 VALUES (1, $1::numeric, $2, now())`,
+                tarifa,
+                retiro,
+              );
+              for (const statement of statements) await tx.$executeRawUnsafe(statement);
+              visto = await tx.$queryRaw<ShippingView[]>`
+                SELECT shipping_enabled, shipping_flat_rate_cents, pickup_enabled
+                FROM storefront_v1.store_settings`;
+              throw new Error('se deshace la prueba');
+            },
+            { timeout: 15_000 },
+          ),
+        ).rejects.toThrow('se deshace la prueba');
+      } finally {
+        await owner.$disconnect();
+      }
+
+      expect(visto).toEqual([
+        { shipping_enabled: true, shipping_flat_rate_cents: centavos, pickup_enabled: retiro },
+      ]);
+      expect(await shippingView()).toMatchObject({ shipping_enabled: true });
+    },
+  );
 
   it('con el efectivo prendido no se puede apagar el retiro (F22·2)', async () => {
     await put(valid).expect(200);

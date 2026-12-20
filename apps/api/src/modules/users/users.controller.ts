@@ -1,8 +1,11 @@
 import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { temporaryPasswordSchema, type TemporaryPasswordInput } from '@tienda3d/shared';
 import { z } from 'zod';
+import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { Permissions } from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
+import type { AccessPayload } from '../auth/auth.service';
 import { UsersService } from './users.service';
 
 const createSchema = z.object({
@@ -16,10 +19,6 @@ const updateSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   roleId: z.string().min(1).optional(),
   isActive: z.boolean().optional(),
-});
-
-const changePasswordSchema = z.object({
-  password: z.string().min(8),
 });
 
 @UseGuards(PermissionsGuard)
@@ -48,13 +47,15 @@ export class UsersController {
     return this.users.update(id, body);
   }
 
+  /** "Poner contraseña temporal" (F26·1, D31): obliga a cambiarla al entrar. */
   @Permissions('user:manage')
   @Patch(':id/password')
-  async changePassword(
+  async setTemporaryPassword(
     @Param('id') id: string,
-    @Body(ZodValidation(changePasswordSchema)) body: z.infer<typeof changePasswordSchema>,
+    @Body(ZodValidation(temporaryPasswordSchema)) body: TemporaryPasswordInput,
+    @CurrentUser() actor: AccessPayload,
   ): Promise<{ ok: true }> {
-    await this.users.changePassword(id, body.password);
+    await this.users.setTemporaryPassword(id, body.password, actor.sub);
     return { ok: true };
   }
 }

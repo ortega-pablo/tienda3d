@@ -1,9 +1,11 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import * as crypto from 'node:crypto';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { AuditService } from '@/modules/audit/audit.service';
+import { assertNewPassword } from './password-policy';
 import { SessionUsers } from './session-users';
 
 /** Mensaje único para todos los fallos de login: no filtra si el mail existe. */
@@ -12,6 +14,8 @@ const INVALID_CREDENTIALS = 'Credenciales inválidas';
 const MAX_FAILED_ATTEMPTS = 8;
 /** Duración del bloqueo, en minutos. */
 const LOCKOUT_MINUTES = 15;
+/** Al cambiar la contraseña, con la cuenta bloqueada por intentos fallidos. */
+const TOO_MANY_ATTEMPTS = `Hubo demasiados intentos con una contraseña equivocada: probá de nuevo en ${LOCKOUT_MINUTES} minutos`;
 
 /**
  * El usuario de cada pedido (`req.user`, `@CurrentUser()`). Desde F25·6 (D30)
@@ -23,16 +27,24 @@ export interface AccessPayload {
   email: string;
   role: string;
   permissions: string[];
+  /** Tiene una contraseña temporal: `JwtAuthGuard` solo le deja cambiarla (F26·1). */
+  mustChangePassword: boolean;
 }
 
-/** Lo que firma el token de acceso: solo quién es el usuario. */
+/**
+ * Lo que firma el token de acceso: quién es el usuario y la versión de su
+ * sesión (`ver`, F26·1), que sube al cambiar la contraseña. Los tokens de
+ * antes de F26·1 no la traen y cuentan como 0.
+ */
 export interface AccessTokenClaims {
   sub: string;
+  ver?: number;
 }
 
 interface RefreshPayload {
   sub: string;
   jti: string;
+  ver?: number;
 }
 
 export interface AuthenticatedUser {
@@ -41,6 +53,17 @@ export interface AuthenticatedUser {
   name: string;
   role: string;
   permissions: string[];
+  /** El panel lo lleva directo a cambiarla (F26·1). */
+  mustChangePassword: boolean;
+}
+
+/** Lo que devuelven el login y el cambio de contraseña: el usuario y sus cookies nuevas. */
+export interface SessionTokens {
+  user: AuthenticatedUser;
+  accessToken: string;
+  accessExpiresIn: number;
+  refreshToken: string;
+  refreshExpiresIn: number;
 }
 
 @Injectable()
@@ -50,6 +73,7 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly sessionUsers: SessionUsers,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -65,16 +89,7 @@ export class AuthService {
    * dijera "cuenta bloqueada" y el usuario inexistente dijera otra cosa, el
    * endpoint serviría para enumerar mails registrados.
    */
-  async login(
-    email: string,
-    password: string,
-  ): Promise<{
-    user: AuthenticatedUser;
-    accessToken: string;
-    accessExpiresIn: number;
-    refreshToken: string;
-    refreshExpiresIn: number;
-  }> {
+  async login(email: string, password: string): Promise<SessionTokens> {
     const user = await this.prisma.user.findUnique({
       where: { email },
       include: { role: { include: { permissions: { include: { permission: true } } } } },
@@ -106,9 +121,10 @@ export class AuthService {
       name: user.name,
       role: user.role.name,
       permissions,
+      mustChangePassword: user.mustChangePassword,
     };
-    const access = await this.signAccess(authUser);
-    const refresh = await this.issueRefresh(user.id);
+    const access = await this.signAccess(user.id, user.sessionVersion);
+    const refresh = await this.issueRefresh(user.id, user.sessionVersion);
 
     return {
       user: authUser,
@@ -144,6 +160,11 @@ export class AuthService {
     // Un usuario desactivado no renueva la sesión.
     const user = await this.sessionUsers.get(payload.sub);
     if (!user) throw new UnauthorizedException('Usuario inactivo');
+    // Ni uno que cambió la contraseña desde otra sesión (F26·1). Sus refresh ya
+    // están revocados; esto cubre el que se emitió mientras se cambiaba.
+    if ((payload.ver ?? 0) !== user.sessionVersion) {
+      throw new UnauthorizedException('Refresh revocado');
+    }
 
     // Rotate: revoke old, issue new
     await this.prisma.refreshToken.update({
@@ -151,8 +172,8 @@ export class AuthService {
       data: { revokedAt: new Date() },
     });
 
-    const access = await this.signAccess(user);
-    const newRefresh = await this.issueRefresh(user.id);
+    const access = await this.signAccess(user.id, user.sessionVersion);
+    const newRefresh = await this.issueRefresh(user.id, user.sessionVersion);
 
     return {
       accessToken: access.token,
@@ -174,18 +195,98 @@ export class AuthService {
   async getCurrentUser(userId: string): Promise<AuthenticatedUser> {
     const user = await this.sessionUsers.get(userId);
     if (!user) throw new UnauthorizedException('Usuario inactivo');
-    return { ...user, permissions: [...user.permissions] };
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      permissions: [...user.permissions],
+      mustChangePassword: user.mustChangePassword,
+    };
   }
 
-  private async signAccess(user: { id: string }): Promise<{ token: string; expiresIn: number }> {
+  /**
+   * Cada usuario cambia la suya, con la actual (F26·1, D31); si es temporal,
+   * con la temporal. Una actual equivocada suma un intento fallido como en el
+   * login, así no sirve para adivinarla desde una sesión abierta, y con la
+   * cuenta bloqueada no se cambia.
+   *
+   * Cierra todas las sesiones del usuario: sube la versión de la sesión, que
+   * invalida al instante los tokens de acceso y de renovación emitidos antes,
+   * y revoca los refresh. La sesión desde la que se cambia sigue con los
+   * tokens nuevos que devuelve, que el controller pone en las cookies.
+   */
+  async changeOwnPassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<SessionTokens> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !user.isActive) throw new UnauthorizedException('Usuario inactivo');
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      throw new BadRequestException(TOO_MANY_ATTEMPTS);
+    }
+    if (!(await argon2.verify(user.passwordHash, currentPassword))) {
+      await this.registerFailedAttempt(user.id, user.failedLoginAttempts);
+      throw new BadRequestException('La contraseña actual no es correcta');
+    }
+    assertNewPassword(newPassword, user.email);
+    if (await argon2.verify(user.passwordHash, newPassword)) {
+      throw new BadRequestException('La contraseña nueva tiene que ser distinta de la actual');
+    }
+
+    const passwordHash = await argon2.hash(newPassword);
+    const [updated] = await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          passwordHash,
+          mustChangePassword: false,
+          sessionVersion: { increment: 1 },
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+        select: { sessionVersion: true },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    this.sessionUsers.clear();
+    await this.audit.record({
+      actorId: userId,
+      entity: 'User',
+      entityId: userId,
+      action: user.mustChangePassword ? 'replace-temporary-password' : 'change-password',
+    });
+
+    const access = await this.signAccess(userId, updated.sessionVersion);
+    const refresh = await this.issueRefresh(userId, updated.sessionVersion);
+    return {
+      user: await this.getCurrentUser(userId),
+      accessToken: access.token,
+      accessExpiresIn: access.expiresIn,
+      refreshToken: refresh.token,
+      refreshExpiresIn: refresh.expiresIn,
+    };
+  }
+
+  private async signAccess(
+    userId: string,
+    sessionVersion: number,
+  ): Promise<{ token: string; expiresIn: number }> {
     const expiresIn = this.parseExpiry(this.config.get<string>('JWT_EXPIRES_IN', '15m'));
     // Sin permisos: la API los lee de la base en cada pedido (F25·6).
-    const claims: AccessTokenClaims = { sub: user.id };
+    const claims: AccessTokenClaims = { sub: userId, ver: sessionVersion };
     const token = await this.jwt.signAsync(claims, { expiresIn });
     return { token, expiresIn };
   }
 
-  private async issueRefresh(userId: string): Promise<{ token: string; expiresIn: number }> {
+  private async issueRefresh(
+    userId: string,
+    sessionVersion: number,
+  ): Promise<{ token: string; expiresIn: number }> {
     const refreshSecret = this.config.getOrThrow<string>('REFRESH_SECRET');
     const expiresIn = this.parseExpiry(this.config.get<string>('REFRESH_EXPIRES_IN', '7d'));
     const expiresAt = new Date(Date.now() + expiresIn * 1000);
@@ -194,10 +295,8 @@ export class AuthService {
     const placeholder = await this.prisma.refreshToken.create({
       data: { userId, tokenHash: crypto.randomUUID(), expiresAt },
     });
-    const token = await this.jwt.signAsync(
-      { sub: userId, jti: placeholder.id },
-      { secret: refreshSecret, expiresIn },
-    );
+    const payload: RefreshPayload = { sub: userId, jti: placeholder.id, ver: sessionVersion };
+    const token = await this.jwt.signAsync(payload, { secret: refreshSecret, expiresIn });
     await this.prisma.refreshToken.update({
       where: { id: placeholder.id },
       data: { tokenHash: this.hash(token) },

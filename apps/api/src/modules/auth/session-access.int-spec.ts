@@ -166,10 +166,12 @@ describe('[int] Un cambio de permisos o una desactivación se aplican al instant
 
   it('el token solo dice quién es: los permisos que traiga no cuentan', async () => {
     const fede = await staff('fede', ['customer:read']);
+    // `ver` es la versión de la sesión, que sube al cambiar la contraseña (F26·1).
     expect(Object.keys(app.get(JwtService).decode(fede.token)).sort()).toEqual([
       'exp',
       'iat',
       'sub',
+      'ver',
     ]);
 
     // Un token de antes, con los permisos adentro, vale solo por los de su rol.

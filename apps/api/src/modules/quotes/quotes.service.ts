@@ -239,7 +239,11 @@ export class QuotesService {
   async get(id: string, includeBreakdown = false): Promise<QuoteDto> {
     const q = await this.prisma.quote.findUnique({
       where: { id },
-      include: { items: true, channel: { select: { name: true } } },
+      include: {
+        items: true,
+        channel: { select: { name: true } },
+        webQuoteRequest: { select: { id: true } },
+      },
     });
     if (!q) throw new NotFoundException('Cotización inexistente');
     return this.withColors(this.toDto(q, includeBreakdown), q.items);
@@ -439,7 +443,8 @@ export class QuotesService {
         after: { quoteId: created.id, code: created.code },
       });
     }
-    return this.toDto(created);
+    // La solicitud se vincula después de crear la cotización: el include no la ve.
+    return { ...this.toDto(created), webQuoteRequestId: input.webQuoteRequestId ?? null };
   }
 
   /**
@@ -612,6 +617,16 @@ export class QuotesService {
           changedAt: new Date().toISOString(),
         });
       }
+
+      // De una solicitud de personalización (F28·5, D37): enviarla la deja "Cotizada"
+      // y la tienda se la manda al cliente; los cambios que siguen, también le llegan.
+      // Reenviada vencida (F27·7), va con el total y la validez nuevos.
+      await this.webQuoteRequests.quoteStatusChanged(tx, id, {
+        code: existing.code,
+        status,
+        total: repriced ? new Prisma.Decimal(repriced.total) : existing.total,
+        validUntil: repriced ? repriced.validUntil : existing.validUntil,
+      });
 
       // Tracking del volumen mensual: solo importa cuando hay customerId.
       // Pasamos a ACCEPTED → incrementamos. Salimos de ACCEPTED → decrementamos.
@@ -1486,6 +1501,7 @@ export class QuotesService {
       createdById: string | null;
       externalId: string | null;
       createdAt: Date;
+      webQuoteRequest?: { id: string } | null;
       items: Array<{
         id: string;
         productId: string | null;
@@ -1545,6 +1561,7 @@ export class QuotesService {
       notes: q.notes,
       rejectionNote: q.rejectionNote,
       createdById: q.createdById,
+      webQuoteRequestId: q.webQuoteRequest?.id ?? null,
       fromStore: q.externalId !== null,
       createdAt: q.createdAt,
       itemCount: items.length,
