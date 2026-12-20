@@ -5,6 +5,7 @@ import type {
   OutboxRetryResultDto,
   OutboxStatusDto,
 } from '@tienda3d/shared';
+import { currentRequestId } from '@/common/logging/request-id';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { OutboxDispatcher } from './outbox-dispatcher.service';
 
@@ -28,6 +29,7 @@ const ABANDONED = {
 /**
  * Avisos del sistema al sitio (plan F11·3). `enqueue` va dentro de la
  * transacción del cambio: si el cambio no se confirma, el aviso tampoco existe.
+ * Guarda el id del request HTTP que lo originó, que viaja con el aviso (F29·2).
  */
 @Injectable()
 export class OutboxService {
@@ -41,7 +43,7 @@ export class OutboxService {
     type: string,
     payload: Prisma.InputJsonObject,
   ): Promise<void> {
-    await tx.outboxEvent.create({ data: { type, payload } });
+    await tx.outboxEvent.create({ data: { type, payload, requestId: currentRequestId() } });
     this.dispatcher.soon();
   }
 

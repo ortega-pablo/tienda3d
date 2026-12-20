@@ -1303,6 +1303,10 @@ model OutboxEvent {
   discardedAt   DateTime?
   discardedById String?
   discardedBy   User?     @relation("OutboxEventDiscardedBy", fields: [discardedById], references: [id], onDelete: SetNull)
+  /// El x-request-id del request HTTP que lo originó (F29·2): va como
+  /// X-Request-Id y el sitio lo escribe en sus logs. Null si lo originó una tarea
+  /// programada; entonces va el `id` del aviso.
+  requestId     String?
   createdAt     DateTime  @default(now())
 
   @@index([deliveredAt, failedAt, nextAttemptAt])
