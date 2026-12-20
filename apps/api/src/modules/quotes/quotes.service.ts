@@ -17,7 +17,11 @@ import { formatDateAr, startOfBusinessMonth } from '@/common/utils/date';
 import { DocumentCodeService } from '@/common/utils/document-code';
 import { CostingService } from '../costing/costing.service';
 import type { CostingResult } from '../costing/costing.types';
-import { CustomersService, type CustomerWithRelations } from '../customers/customers.service';
+import {
+  CustomersService,
+  hasWholesaleTerms,
+  type CustomerWithRelations,
+} from '../customers/customers.service';
 import {
   KeychainScaleTiersService,
   type KeychainScaleTierDto,
@@ -721,6 +725,10 @@ export class QuotesService {
    *  - Si solo tiene la padre asociada, imputa a la padre.
    *  - Si no tiene ninguna que matchee, no imputa (puede ser SPECIAL o
    *    CONSIGNMENT con catálogo abierto sin commitments).
+   *
+   * El compromiso del mes (`committedQty`) se anota solo si es mayorista: el de
+   * un cliente que dejó de serlo no vale (F27·6), aunque sus unidades se sigan
+   * contando por categoría.
    */
   private async applyMonthlyVolumeDelta(
     tx: Prisma.TransactionClient,
@@ -736,7 +744,11 @@ export class QuotesService {
     const monthStart = startOfBusinessMonth(referenceDate);
     const commitments = await tx.customerCategoryCommitment.findMany({
       where: { customerId },
-      select: { categoryId: true, monthlyCommitmentQty: true },
+      select: {
+        categoryId: true,
+        monthlyCommitmentQty: true,
+        customer: { select: { type: true } },
+      },
     });
     if (commitments.length === 0) return;
 
@@ -759,7 +771,10 @@ export class QuotesService {
 
     for (const [categoryId, delta] of deltaByCategory) {
       const commitment = commitmentsByCategory.get(categoryId);
-      const committedQty = commitment?.monthlyCommitmentQty ?? null;
+      const committedQty =
+        commitment && hasWholesaleTerms(commitment.customer.type)
+          ? commitment.monthlyCommitmentQty
+          : null;
       const existing = await tx.customerMonthlyVolume.findUnique({
         where: {
           customerId_categoryId_monthStart: { customerId, categoryId, monthStart },

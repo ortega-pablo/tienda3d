@@ -77,6 +77,15 @@ export interface CustomerDetail extends CustomerWithRelations {
   notes: string | null;
 }
 
+/**
+ * Si el piso de escala, el compromiso del mes y la suspensión de las categorías
+ * de un cliente valen (F27·6): son del trato mayorista. Un cliente que pasa a
+ * consignación, especial o estándar conserva sus categorías, pero esos datos
+ * dejan de valer en los precios, en el cierre mensual y en la tienda. Quedan
+ * guardados tal como estaban y, si vuelve a ser mayorista, vuelven a valer.
+ */
+export const hasWholesaleTerms = (type: CustomerType): boolean => type === CustomerType.WHOLESALE;
+
 /** Un cliente con sus productos asignados sin el markup propio de cada uno. */
 export type CustomerWithoutMargins<T extends CustomerWithRelations = CustomerWithRelations> = Omit<
   T,
@@ -255,6 +264,7 @@ export class CustomersService {
    *   - Si la categoría del producto está asociada directamente, usa ese commitment.
    *   - Si no, busca el commitment de la categoría padre.
    *   - Si el commitment está suspendido, ignora el piso (cliente paga al precio público).
+   *   - Si el cliente no es mayorista, no hay piso (F27·6, `hasWholesaleTerms`).
    */
   async resolveProductProfile(
     customerId: string,
@@ -292,7 +302,7 @@ export class CustomersService {
     }
 
     const minTierQty =
-      commitment && !commitment.isWholesaleSuspended
+      commitment && hasWholesaleTerms(customer.type) && !commitment.isWholesaleSuspended
         ? (commitment.minTierQty ?? undefined)
         : undefined;
 
