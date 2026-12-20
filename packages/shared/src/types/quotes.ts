@@ -68,6 +68,33 @@ export interface QuoteItemPricingBreakdown {
   keychain?: QuoteItemKeychainBreakdown;
 }
 
+/** Tandas y sueltos de un renglón de llaveros personalizados (F24·1). */
+export interface QuoteItemKeychainLot {
+  batchSize: number;
+  batches: number;
+  loose: number;
+  /** Escala de la cantidad total ("25-49"). */
+  scaleLabel: string;
+  /** Precio de una tanda; null si el pedido no completa ninguna. */
+  batchPrice: number | null;
+  /** Precio de un llavero suelto. */
+  individualPrice: number;
+}
+
+/** El precio de un ítem sin guardarlo: la respuesta de `POST /quotes/preview-item`. */
+export interface QuoteItemPreviewDto {
+  unitCost: number;
+  unitPrice: number;
+  unitProfit: number;
+  lineTotal: number;
+  /** Cargo de diseño con comisión y régimen, aparte del unitario × cantidad. */
+  designSurcharge: number;
+  /** Advertencias del motor: filamento sin precio vigente, comisión faltante, etc. */
+  warnings: string[];
+  /** Solo en llaveros personalizados (F24·1). */
+  keychain?: QuoteItemKeychainLot;
+}
+
 export interface QuoteItemDto {
   id: string;
   productId: string | null;

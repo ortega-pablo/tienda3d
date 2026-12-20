@@ -5,7 +5,11 @@ import { useRouter } from 'next/navigation';
 import { Plus, Save, Trash2, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
-import type { QuoteItemInputDto } from '@tienda3d/shared';
+import {
+  combineItemPreviews,
+  type QuoteItemInputDto,
+  type QuoteItemPreviewDto,
+} from '@tienda3d/shared';
 import { PricingWarnings } from '@/components/pricing-warnings';
 import { handleApiError } from '@/lib/handle-error';
 import { formatMoney } from '@/lib/format';
@@ -128,25 +132,6 @@ const isBlankPiece = (p: PieceDraft) =>
 const hasLaborMinutes = (g: GroupDraft) =>
   Number(g.assemblyMinutes || '0') > 0 || Number(g.managementMinutes || '0') > 0;
 
-interface Preview {
-  unitCost: number;
-  unitPrice: number;
-  unitProfit: number;
-  lineTotal: number;
-  designSurcharge: number;
-  /** Avisos del motor: filamento sin precio, comisión faltante, etc. */
-  warnings?: string[];
-  /** Llavero personalizado (F24·1): tandas al precio de tanda y sueltos al individual. */
-  keychain?: {
-    batchSize: number;
-    batches: number;
-    loose: number;
-    scaleLabel: string;
-    batchPrice: number | null;
-    individualPrice: number;
-  };
-}
-
 /**
  * Una fila del preview multi-grupo. Hay una por cada item ADHOC que
  * `buildItems()` produjo. La descripción coincide con `item.description`
@@ -155,7 +140,7 @@ interface Preview {
 interface GroupPreviewRow {
   description: string;
   quantity: number;
-  preview: Preview;
+  preview: QuoteItemPreviewDto;
 }
 
 export interface KeychainTierLite {
@@ -433,7 +418,7 @@ export function RapidQuoteForm({
       ) ?? null)
     : null;
 
-  const [preview, setPreview] = useState<Preview | 'loading' | 'error' | null>(null);
+  const [preview, setPreview] = useState<QuoteItemPreviewDto | 'loading' | 'error' | null>(null);
   /**
    * Desglose por grupo del preview (solo en multi-grupo). Cuando hay un
    * único item este state queda en `null` y se muestra el card
@@ -613,10 +598,11 @@ export function RapidQuoteForm({
       }
       // Multi-grupo: hacemos N llamadas en paralelo. Guardamos el
       // resultado por grupo (para la tabla desglosada) y la suma para el
-      // total general.
+      // total general, con las advertencias y, en llaveros, las tandas y los
+      // sueltos (F27·2).
       const results = await Promise.all(
         items.map((item) =>
-          api<Preview>('/quotes/preview-item', {
+          api<QuoteItemPreviewDto>('/quotes/preview-item', {
             method: 'POST',
             body: {
               channelId,
@@ -626,17 +612,7 @@ export function RapidQuoteForm({
           }),
         ),
       );
-      const summed = results.reduce<Preview>(
-        (acc, r) => ({
-          unitCost: acc.unitCost + r.unitCost,
-          unitPrice: acc.unitPrice + r.unitPrice,
-          unitProfit: acc.unitProfit + r.unitProfit,
-          lineTotal: acc.lineTotal + r.lineTotal,
-          designSurcharge: acc.designSurcharge + r.designSurcharge,
-        }),
-        { unitCost: 0, unitPrice: 0, unitProfit: 0, lineTotal: 0, designSurcharge: 0 },
-      );
-      setPreview(summed);
+      setPreview(combineItemPreviews(results));
       // Si hay 2+ items, exponemos el desglose por grupo. Para 1 item
       // mantenemos el card unitario clásico (groupPreviews = null).
       if (items.length > 1) {

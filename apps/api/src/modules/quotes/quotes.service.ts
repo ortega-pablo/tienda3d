@@ -35,6 +35,8 @@ import type {
   QuoteDto,
   QuoteItemDto,
   QuoteItemInput,
+  QuoteItemKeychainLot,
+  QuoteItemPreviewDto,
   QuoteItemPricingBreakdown,
   QuoteSummaryDto,
 } from './quotes.types';
@@ -90,17 +92,7 @@ type BuiltItemRow = {
   cost: CostingResult;
   line: PriceLine | null;
   /** Llavero personalizado (F24·1): cómo se armó el renglón. */
-  keychain?: KeychainLotSummary;
-};
-
-/** Tandas y sueltos de un renglón de llaveros personalizados (F24·1). */
-type KeychainLotSummary = {
-  batchSize: number;
-  batches: number;
-  loose: number;
-  scaleLabel: string;
-  batchPrice: number | null;
-  individualPrice: number;
+  keychain?: QuoteItemKeychainLot;
 };
 
 /** Flags del cliente que mueven el motor en una cotización a medida (sin producto). */
@@ -638,16 +630,7 @@ export class QuotesService {
     item: QuoteItemInput,
     channelId: string | null,
     customerId: string | null = null,
-  ): Promise<{
-    unitCost: number;
-    unitPrice: number;
-    unitProfit: number;
-    lineTotal: number;
-    /** Cargo de diseño grossed-up para mostrar separado del unitPrice × qty. */
-    designSurcharge: number;
-    warnings: string[];
-    keychain?: KeychainLotSummary;
-  }> {
+  ): Promise<QuoteItemPreviewDto> {
     const customerCtx = customerId ? await this.resolveCustomerContext(customerId, [item]) : null;
     // El cliente ya no lleva canal default — el form siempre manda channelId.
     const effectiveChannel = channelId ?? null;
