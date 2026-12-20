@@ -29,6 +29,25 @@ export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
  */
 export type ApiErrorCode = ErrorCode | 'NETWORK';
 
+/**
+ * Lo que se muestra por cada código cuando la respuesta no trae un mensaje de la
+ * API: un 500 de Next porque la API no respondió, un 502 de Caddy porque el
+ * panel no respondió. Antes salía "API 500" (F27·10). Vivía en el panel
+ * (`handle-error.ts`), que la usaba solo si el error venía sin mensaje.
+ */
+export const API_ERROR_MESSAGES: Record<ApiErrorCode, string> = {
+  VALIDATION: 'Algunos campos no son válidos. Revisalos e intentá de nuevo.',
+  CONFLICT: 'La operación entra en conflicto con datos existentes.',
+  NOT_FOUND: 'No se encontró el recurso solicitado.',
+  BAD_REQUEST: 'La solicitud tiene datos inválidos.',
+  UNAUTHORIZED: 'Tu sesión expiró. Iniciá sesión de nuevo.',
+  FORBIDDEN: 'No tenés permisos para esta acción.',
+  RATE_LIMIT: 'Demasiadas solicitudes. Esperá unos segundos e intentá de nuevo.',
+  PAYLOAD_TOO_LARGE: 'El archivo o los datos enviados son demasiado grandes.',
+  INTERNAL: 'Ocurrió un error interno. Volvé a intentar; si persiste, avisá al equipo.',
+  NETWORK: 'No se pudo conectar al servidor. Revisá tu conexión.',
+};
+
 /** Cuerpo de error que devuelve el filtro global de la API. */
 export interface ApiErrorBody {
   code?: string;
@@ -89,7 +108,8 @@ export interface ErrorResponseLike {
 
 /**
  * Convierte una respuesta fallida en un `ApiError`. Los dos fetchers hacían
- * exactamente esto, con el mismo código copiado.
+ * exactamente esto, con el mismo código copiado. Sin el mensaje de la API, el
+ * de su código en castellano (`API_ERROR_MESSAGES`).
  */
 export async function apiErrorFromResponse(res: ErrorResponseLike): Promise<ApiError> {
   const text = await res.text();
@@ -100,6 +120,8 @@ export async function apiErrorFromResponse(res: ErrorResponseLike): Promise<ApiE
     parsed = text;
   }
   const body = typeof parsed === 'object' ? parsed : undefined;
-  const message = (body && typeof body.message === 'string' && body.message) || `API ${res.status}`;
+  const message =
+    (body && typeof body.message === 'string' && body.message) ||
+    API_ERROR_MESSAGES[deriveCodeFromStatus(res.status)];
   return new ApiError(res.status, message, body);
 }

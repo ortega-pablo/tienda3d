@@ -6,6 +6,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { validateEnv } from './common/config/env.schema';
 import { requestId } from './common/logging/request-id';
+import { tooManyAttemptsMessage } from './common/security/rate-limit';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { StorageModule } from './common/storage/storage.module';
 import { PriceInputsModule } from './common/price-inputs/price-inputs.module';
@@ -44,15 +45,19 @@ import { InboundEventsModule } from './modules/inbound-events/inbound-events.mod
     // (login: 10/min, refresh: 30/min). Así /auth/me, que se llama por cada
     // navegación a una ruta protegida, no se trabaja por el límite de auth.
     //
-    // Los límites son altos a propósito: como el tráfico llega por el proxy de
-    // Next, TODOS los usuarios comparten la IP del contenedor `web`, así que
-    // este contador es un cupo compartido del taller entero y no una defensa
-    // por usuario. La defensa contra fuerza bruta es el bloqueo por cuenta de
-    // AuthService, que no depende de la IP.
-    ThrottlerModule.forRoot([
-      { name: 'default', ttl: 60_000, limit: 120 },
-      { name: 'auth', ttl: 60_000, limit: 120 },
-    ]),
+    // Cuentan la IP de quien entra por el panel, no la del contenedor del panel
+    // (F27·10): el panel la manda en `x-forwarded-for` y main.ts solo se la cree
+    // a un salto de la red interna (common/security/rate-limit.ts). Quienes
+    // entran desde la misma red (la oficina detrás de un router) comparten la
+    // IP; la defensa por persona contra fuerza bruta es el bloqueo por cuenta
+    // de AuthService. El 429 dice en castellano cuánto esperar.
+    ThrottlerModule.forRoot({
+      throttlers: [
+        { name: 'default', ttl: 60_000, limit: 120 },
+        { name: 'auth', ttl: 60_000, limit: 120 },
+      ],
+      errorMessage: (_context, { timeToBlockExpire }) => tooManyAttemptsMessage(timeToBlockExpire),
+    }),
     ScheduleModule.forRoot(),
     LoggerModule.forRoot({
       pinoHttp: {

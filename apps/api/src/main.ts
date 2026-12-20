@@ -13,6 +13,7 @@ import { AppModule } from './app.module';
 import { assertSecrets } from './common/config/validate-secrets';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { trustInternalProxy } from './common/security/rate-limit';
 
 async function bootstrap() {
   // Falla temprano —antes de conectarse a la base— si algún secreto es de
@@ -26,19 +27,10 @@ async function bootstrap() {
 
   const config = app.get(ConfigService);
 
-  // Confía en 1 hop de proxy para resolver la IP del cliente (rate limit, logs).
-  //
-  // OJO: esto sólo es seguro si el proxy inmediato SETEA `x-forwarded-for`. Hoy
-  // el proxy de Next (apps/web/src/app/api/[...path]/route.ts) borra las
-  // cabeceras `x-forwarded-*` que manda el navegador justamente para que no se
-  // pueda falsificar `req.ip`; el efecto es que todos los usuarios comparten la
-  // IP del contenedor `web`, que es por qué la defensa real contra fuerza bruta
-  // es el bloqueo por cuenta de AuthService y no este límite.
-  //
-  // Cuando se agregue un nginx o un ALB adelante (ver migración a AWS en el
-  // README), ese proxy debe setear `x-forwarded-for` con la IP real y entonces
-  // el límite por IP vuelve a ser significativo.
-  app.set('trust proxy', 1);
+  // La IP de quien entra, para el límite por IP (F27·10): el panel la manda en
+  // `x-forwarded-for` y se le cree solo a un salto de la red interna. Desde una
+  // dirección pública el encabezado no cuenta. Ver common/security/rate-limit.ts.
+  app.set('trust proxy', trustInternalProxy);
 
   app.use(helmet({ contentSecurityPolicy: false }));
   app.use(compression());
