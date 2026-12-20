@@ -2,8 +2,8 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import * as argon2 from 'argon2';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AuditService } from '@/modules/audit/audit.service';
-import { assertNewPassword } from '../auth/password-policy';
 import { SessionUsers } from '../auth/session-users';
+import { temporaryPasswordWrites } from './temporary-password';
 
 export interface UserListItem {
   id: string;
@@ -12,6 +12,11 @@ export interface UserListItem {
   isActive: boolean;
   /** Tiene una contraseña temporal que todavía no cambió (F26·1). */
   mustChangePassword: boolean;
+  /**
+   * Hasta cuándo no puede entrar por equivocarse la contraseña (F26·3), o
+   * `null` si puede: un bloqueo que ya venció no cuenta.
+   */
+  lockedUntil: Date | null;
   role: { id: string; name: string };
   createdAt: Date;
 }
@@ -22,9 +27,18 @@ const LIST_SELECT = {
   name: true,
   isActive: true,
   mustChangePassword: true,
+  lockedUntil: true,
   createdAt: true,
   role: { select: { id: true, name: true } },
 } as const;
+
+/**
+ * La base guarda el último bloqueo aunque haya vencido (lo limpia el próximo
+ * login correcto): la lista solo muestra el que sigue en pie.
+ */
+function toListItem<T extends { lockedUntil: Date | null }>(user: T, now = new Date()): T {
+  return user.lockedUntil && user.lockedUntil > now ? user : { ...user, lockedUntil: null };
+}
 
 /**
  * Cada cambio de un usuario borra lo que la API recuerda de las sesiones
@@ -40,10 +54,12 @@ export class UsersService {
   ) {}
 
   async list(): Promise<UserListItem[]> {
-    return this.prisma.user.findMany({
+    const users = await this.prisma.user.findMany({
       orderBy: { createdAt: 'asc' },
       select: LIST_SELECT,
     });
+    const now = new Date();
+    return users.map((user) => toListItem(user, now));
   }
 
   async create(input: {
@@ -69,7 +85,7 @@ export class UsersService {
       select: LIST_SELECT,
     });
     this.sessionUsers.clear();
-    return user;
+    return toListItem(user);
   }
 
   async update(
@@ -97,6 +113,34 @@ export class UsersService {
       });
     }
     this.sessionUsers.clear();
+    return toListItem(user);
+  }
+
+  /**
+   * "Desbloquear" (F26·3): borra los intentos fallidos y el bloqueo, así quien
+   * se equivocó la contraseña 8 veces vuelve a entrar sin esperar los 15
+   * minutos, y le quedan otros 8 intentos. No toca la contraseña ni las
+   * sesiones, ni lo que recuerda `SessionUsers`: el bloqueo solo lo miran el
+   * login y el cambio de contraseña, que leen la base. Queda en la auditoría
+   * con cómo estaba.
+   */
+  async unlock(id: string, actorId: string): Promise<UserListItem> {
+    const before = await this.prisma.user.findUnique({
+      where: { id },
+      select: { failedLoginAttempts: true, lockedUntil: true },
+    });
+    if (!before) throw new NotFoundException('Usuario inexistente');
+
+    const user = await this.prisma.user
+      .update({
+        where: { id },
+        data: { failedLoginAttempts: 0, lockedUntil: null },
+        select: LIST_SELECT,
+      })
+      .catch(() => {
+        throw new NotFoundException('Usuario inexistente');
+      });
+    await this.audit.record({ actorId, entity: 'User', entityId: id, action: 'unlock', before });
     return user;
   }
 
@@ -105,30 +149,17 @@ export class UsersService {
    * la API solo le deja cambiarla. Cierra todas sus sesiones al instante (sube
    * la versión de la sesión, que invalida sus tokens, y revoca los refresh) y
    * borra los intentos fallidos y el bloqueo, que eran contra la anterior. Sin
-   * mails (D10): el admin se la pasa a la persona.
+   * mails (D10): el admin se la pasa a la persona. Lo mismo hace el comando que
+   * recupera a un admin desde el servidor (F26·2, `temporaryPasswordWrites`).
    */
   async setTemporaryPassword(id: string, password: string, actorId: string): Promise<void> {
-    const user = await this.prisma.user.findUnique({ where: { id }, select: { email: true } });
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { id: true, email: true },
+    });
     if (!user) throw new NotFoundException('Usuario inexistente');
-    assertNewPassword(password, user.email);
 
-    const passwordHash = await argon2.hash(password);
-    await this.prisma.$transaction([
-      this.prisma.user.update({
-        where: { id },
-        data: {
-          passwordHash,
-          mustChangePassword: true,
-          sessionVersion: { increment: 1 },
-          failedLoginAttempts: 0,
-          lockedUntil: null,
-        },
-      }),
-      this.prisma.refreshToken.updateMany({
-        where: { userId: id, revokedAt: null },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
+    await this.prisma.$transaction(await temporaryPasswordWrites(this.prisma, user, password));
     this.sessionUsers.clear();
     await this.audit.record({
       actorId,

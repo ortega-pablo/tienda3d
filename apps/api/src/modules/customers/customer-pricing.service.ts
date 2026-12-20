@@ -3,7 +3,11 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { CategoryTiersService, type CategoryTierDto } from '../categories/category-tiers.service';
 import { CostingService } from '../costing/costing.service';
 import { PricingEngine } from '../pricing/pricing.engine';
-import { PricingService, type ProductPricesResponse } from '../pricing/pricing.service';
+import {
+  channelWarnings,
+  PricingService,
+  type ProductPricesResponse,
+} from '../pricing/pricing.service';
 import type { ProductPricingInputs } from '../pricing/pricing.types';
 import { CustomersService } from './customers.service';
 
@@ -62,7 +66,7 @@ export class CustomerPricingService {
   async forCustomerProduct(customerId: string, productId: string): Promise<ProductPricesResponse> {
     const product = await this.prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true, name: true, categoryId: true },
+      select: { id: true, name: true, categoryId: true, category: { select: { name: true } } },
     });
     if (!product) throw new NotFoundException('Producto inexistente');
 
@@ -82,9 +86,9 @@ export class CustomerPricingService {
         include: { channel: true },
       }),
       this.pricing.loadGlobals(),
-      // baseMarkupPct con fallback al padre. Si está mal configurada la
-      // categoría, esto tira NotFoundException — preferible a un 0 silencioso.
-      this.pricing.resolveBaseMarkup(product.categoryId).catch(() => 0),
+      // baseMarkupPct con fallback al padre; null si la categoría no tiene
+      // ninguno: el precio sale al 0 % y el motor lo avisa (F27·11).
+      this.pricing.resolveBaseMarkup(product.categoryId).catch(() => null),
     ]);
 
     // Cost recombinado según flags de fabricación del cliente.
@@ -101,8 +105,9 @@ export class CustomerPricingService {
             // Cuando la categoría no tiene tier que cubra la qty, el motor
             // usa este targetMarkupPct. customMarkupPct (cliente SPECIAL)
             // pisa esto si está presente; lo respeta el motor solo.
-            targetMarkupPct: baseMarkup,
+            targetMarkupPct: baseMarkup ?? 0,
             marketplaceCommissionPct: pc.commissionPct ? Number(pc.commissionPct) : null,
+            categoryWithoutMarkup: baseMarkup == null ? product.category.name : null,
           };
 
           // Tiers de la categoría para este canal (con herencia padre).
@@ -152,11 +157,12 @@ export class CustomerPricingService {
             productCommissionPct: pc.commissionPct ? Number(pc.commissionPct) : null,
             base,
             tiers: tierLines,
+            warnings: channelWarnings(base, tierLines),
           };
         }),
     );
 
-    const effectiveMarkup = profile.customMarkupPct ?? baseMarkup;
+    const effectiveMarkup = profile.customMarkupPct ?? baseMarkup ?? 0;
     return {
       productId: product.id,
       productName: product.name,

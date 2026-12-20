@@ -6,6 +6,7 @@ import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
 import { formatMoney, formatNumber } from '@/lib/format';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PricingWarnings } from '@/components/pricing-warnings';
 import { Spinner } from '@/components/ui/spinner';
 import { useHasPermission } from '@/components/user-provider';
 import type { CustomerWithRelations, ProductSummaryDto } from '../types';
@@ -34,6 +35,8 @@ interface ChannelBlock {
   base: PriceLine | null;
   tiers: ChannelTierLine[];
   needsConfig: boolean;
+  /** Los avisos del canal, sin montos: por ejemplo, la categoría sin markup (F27·11). */
+  warnings: string[];
 }
 
 /** El costo, la ganancia y el markup llegan solo con "Ver costos y márgenes" (F25·7). */
@@ -205,6 +208,18 @@ export function CustomerPriceMatrix({
                         line={t.line}
                         margins={canSeeMargins}
                       />,
+                    );
+                  }
+                  if (c.warnings.length > 0) {
+                    rows.push(
+                      <tr key={`${c.channelId}-warnings`}>
+                        <td className="py-2 pr-4 font-medium">
+                          {rows.length === 0 && c.channelName}
+                        </td>
+                        <td colSpan={canSeeMargins ? 6 : 4} className="py-2 pr-4">
+                          <PricingWarnings warnings={c.warnings} />
+                        </td>
+                      </tr>,
                     );
                   }
                   return rows;
