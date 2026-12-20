@@ -39,8 +39,8 @@ export default async function NewQuoteChooserPage() {
               <CardTitle className="group-hover:text-accent">Cotización a medida</CardTitle>
               <CardDescription>
                 Para piezas personalizadas que no están en el catálogo, y para servicios como un
-                diseño o una reparación. Cargás material, gramos, tiempo y filamento de cada
-                componente y obtenés precio. Código <span className="font-mono">R-…</span>
+                diseño, una reparación o un armado. Cargás material, gramos, tiempo y filamento de
+                cada componente y obtenés precio. Código <span className="font-mono">R-…</span>
               </CardDescription>
             </CardHeader>
           </Card>

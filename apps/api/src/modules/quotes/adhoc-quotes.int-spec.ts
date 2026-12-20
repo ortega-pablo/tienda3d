@@ -9,10 +9,11 @@ import { QuotesService } from './quotes.service';
 import { bootTestApp, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 
 /**
- * F27·1 (D34): un servicio se cotiza sin piezas. Un grupo de la cotización a medida
- * puede no tener piezas si tiene insumos o un cargo de diseño, y se calcula con la
- * misma fórmula que cualquier grupo: el markup de la cotización a medida (60 % en los
- * fixtures) va sobre el precio de fabricación, los insumos suman con su
+ * F27·1 y F27·12 (D34, D47): un servicio se cotiza sin piezas. Un grupo de la
+ * cotización a medida puede no tener piezas si tiene insumos, un cargo de diseño o
+ * solo minutos de armado o de gestión, y se calcula con la misma fórmula que cualquier
+ * grupo: el markup de la cotización a medida (60 % en los fixtures) va sobre el precio
+ * de fabricación, que incluye la mano de obra; los insumos suman con su
  * reabastecimiento y el diseño es un cargo único sin markup.
  *
  * Con los fixtures, Venta Directa divide por 1 − 6,5 % − 4 % = 0,895 y redondea a $50.
@@ -134,5 +135,62 @@ describe('[int] Cotización a medida sin piezas', () => {
     expect(Number(repair!.unitCost)).toBeCloseTo(3_133.75, 2);
     expect(Number(repair!.unitPrice)).toBe(5_550);
     expect(breakdownOf(repair!).price!.markupPct).toBe(60);
+  });
+
+  it('un grupo con solo minutos de mano de obra se guarda: el valor hora por los minutos, más el markup', async () => {
+    const { quote, rows } = await createAndRead([
+      {
+        type: 'ADHOC',
+        description: 'A · Armado de kits',
+        quantity: 2,
+        payload: payload({ assemblyMinutes: 45, managementMinutes: 15 }),
+      },
+      {
+        type: 'ADHOC',
+        description: 'B · Gestión del envío',
+        quantity: 1,
+        payload: payload({ managementMinutes: 30 }),
+      },
+    ]);
+    const [assembly, management] = rows;
+
+    // Armado: 45 + 15 min = 1 h × $5.000 = $5.000, × 1,05 (markup de mano de obra) =
+    // $5.250, × 1,15 (contingencia y reinversión) = $6.037,50. Ganancia: 60 % = $3.622,50.
+    // Precio: ($6.037,50 + $3.622,50) / 0,895 = $10.793,30 → $10.800.
+    expect(Number(assembly!.unitCost)).toBeCloseTo(6_037.5, 2);
+    expect(Number(assembly!.unitProfit)).toBeCloseTo(3_622.5, 2);
+    expect(Number(assembly!.unitPrice)).toBe(10_800);
+    expect(Number(assembly!.lineTotal)).toBe(21_600);
+    expect(breakdownOf(assembly!).price!.markupPct).toBe(60);
+    expect(breakdownOf(assembly!).cost.labor).toMatchObject({ minutes: 60, total: 5_250 });
+    const assemblyPayload = assembly!.adhocPayload as unknown as AdhocItemPayload;
+    expect(assemblyPayload).toMatchObject({
+      pieces: [],
+      materials: [],
+      assemblyMinutes: 45,
+      managementMinutes: 15,
+      designSurcharge: 0,
+    });
+
+    // Gestión: 0,5 h × $5.000 × 1,05 = $2.625, × 1,15 = $3.018,75. Ganancia: $1.811,25.
+    // Precio: ($3.018,75 + $1.811,25) / 0,895 = $5.396,65 → $5.400.
+    expect(Number(management!.unitCost)).toBeCloseTo(3_018.75, 2);
+    expect(Number(management!.unitProfit)).toBeCloseTo(1_811.25, 2);
+    expect(Number(management!.unitPrice)).toBe(5_400);
+    expect(Number(management!.lineTotal)).toBe(5_400);
+
+    expect(quote.total).toBe(27_000);
+
+    // "Calcular precio" del formulario da lo mismo que se guarda.
+    const preview = await quotes.previewItem(
+      {
+        type: 'ADHOC',
+        description: 'Armado de kits',
+        quantity: 2,
+        payload: payload({ assemblyMinutes: 45, managementMinutes: 15 }),
+      },
+      fx.channelId,
+    );
+    expect(preview).toMatchObject({ unitPrice: 10_800, lineTotal: 21_600, designSurcharge: 0 });
   });
 });
