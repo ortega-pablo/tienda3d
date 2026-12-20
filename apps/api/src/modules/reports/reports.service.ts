@@ -21,13 +21,18 @@ export interface DashboardKpis {
 }
 
 /**
- * El tablero sin el costo de las producciones del mes, para quien no tiene "Ver
- * costos y márgenes" (F25·7, D26): ve cuántas órdenes hubo.
+ * El tablero sin el costo de las producciones del mes (F25·7) ni el valor del
+ * stock, que sale del precio vigente de los insumos (F25·8), para quien no
+ * tiene "Ver costos y márgenes" (D26): ve cuántas órdenes hubo y el stock bajo.
  */
-export function dashboardWithoutMargins(
-  kpis: DashboardKpis,
-): Omit<DashboardKpis, 'productionsThisMonth'> & { productionsThisMonth: { count: number } } {
-  return { ...kpis, productionsThisMonth: { count: kpis.productionsThisMonth.count } };
+export function dashboardWithoutMargins(kpis: DashboardKpis): Omit<
+  DashboardKpis,
+  'productionsThisMonth' | 'stockValue'
+> & {
+  productionsThisMonth: { count: number };
+} {
+  const { stockValue: _stockValue, ...rest } = kpis;
+  return { ...rest, productionsThisMonth: { count: kpis.productionsThisMonth.count } };
 }
 
 @Injectable()

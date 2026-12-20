@@ -59,7 +59,11 @@ export class CsvService {
     return toCsv(rows);
   }
 
-  async stockSnapshotCsv(): Promise<string> {
+  /**
+   * `withCost`: el precio vigente y el valor en stock salen solo con "Ver
+   * costos y márgenes" (F25·8, D26); sin él, el CSV no trae esas columnas.
+   */
+  async stockSnapshotCsv(withCost: boolean): Promise<string> {
     const materials = await this.prisma.material.findMany({
       where: { isActive: true },
       orderBy: [{ type: 'asc' }, { name: 'asc' }],
@@ -75,7 +79,7 @@ export class CsvService {
       const current = m.suppliers[0];
       const stock = dec(m.currentStock);
       const price = current ? dec(current.price) : 0;
-      return {
+      const row = {
         Insumo: m.name,
         SKU: m.sku ?? '',
         Tipo: m.type,
@@ -86,6 +90,10 @@ export class CsvService {
         StockMinimo: dec(m.minStock).toFixed(3),
         DesperdicioPct: dec(m.wastePct).toFixed(2),
         ProveedorVigente: current?.supplier.name ?? '',
+      };
+      if (!withCost) return row;
+      return {
+        ...row,
         PrecioVigente: price.toFixed(2),
         ValorEnStock: (price * stock).toFixed(2),
       };

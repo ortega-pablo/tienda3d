@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { AffectsPrices } from '@/common/price-inputs/affects-prices.decorator';
-import { Permissions } from '@/common/decorators/permissions.decorator';
+import { MARGINS_PERMISSION, Permissions } from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import { MaterialPricesService } from './material-prices.service';
@@ -35,18 +35,22 @@ const createSchema = z
     message: 'No combines precio por unidad con paquete.',
   });
 
+/**
+ * Los precios de un insumo (el vigente y el historial) son todo costo: cada
+ * ruta pide además "Ver costos y márgenes" (F25·8, D26).
+ */
 @UseGuards(PermissionsGuard)
 @Controller('materials/:materialId/prices')
 export class MaterialPricesController {
   constructor(private readonly prices: MaterialPricesService) {}
 
-  @Permissions('material:read')
+  @Permissions('material:read', MARGINS_PERMISSION)
   @Get()
   list(@Param('materialId') materialId: string) {
     return this.prices.list(materialId);
   }
 
-  @Permissions('material:write')
+  @Permissions('material:write', MARGINS_PERMISSION)
   @AffectsPrices('Precio de insumo')
   @Post()
   create(
@@ -56,14 +60,14 @@ export class MaterialPricesController {
     return this.prices.create(materialId, body);
   }
 
-  @Permissions('material:write')
+  @Permissions('material:write', MARGINS_PERMISSION)
   @AffectsPrices('Precio de insumo')
   @Patch(':priceId/current')
   setCurrent(@Param('materialId') materialId: string, @Param('priceId') priceId: string) {
     return this.prices.setCurrent(materialId, priceId);
   }
 
-  @Permissions('material:write')
+  @Permissions('material:write', MARGINS_PERMISSION)
   @AffectsPrices('Precio de insumo')
   @Delete(':priceId')
   @HttpCode(204)

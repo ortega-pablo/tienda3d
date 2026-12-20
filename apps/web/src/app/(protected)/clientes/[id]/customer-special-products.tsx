@@ -28,6 +28,9 @@ export function CustomerSpecialProducts({
 }) {
   const can = useHasPermission();
   const canWrite = can('customer:write');
+  // El markup propio de cada producto lo ve y lo carga quien tiene "Ver costos
+  // y márgenes" (F25·8): sin él, se asignan y se quitan productos sin markup.
+  const canSeeMargins = can('pricing:margins:read');
   const router = useRouter();
   const confirm = useConfirm();
 
@@ -101,7 +104,9 @@ export function CustomerSpecialProducts({
         method: 'POST',
         body: {
           productId: draft.productId,
-          customMarkupPct: draft.customMarkupPct ? Number(draft.customMarkupPct) : null,
+          ...(canSeeMargins
+            ? { customMarkupPct: draft.customMarkupPct ? Number(draft.customMarkupPct) : null }
+            : {}),
         },
       });
       toast.success('Producto asignado.');
@@ -119,8 +124,9 @@ export function CustomerSpecialProducts({
       <CardHeader>
         <CardTitle>Productos asignados (especial)</CardTitle>
         <CardDescription>
-          Solo estos productos van a estar disponibles para este cliente. Opcionalmente podés fijar
-          un markup% específico que pisa el del producto y al de las tiers.
+          Solo estos productos van a estar disponibles para este cliente.
+          {canSeeMargins &&
+            ' Opcionalmente podés fijar un markup% específico que pisa el del producto y al de las tiers.'}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -138,7 +144,7 @@ export function CustomerSpecialProducts({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="font-medium">{p.productName}</div>
-                  {!isEditing && (
+                  {canSeeMargins && !isEditing && (
                     <p className="text-xs text-muted-foreground">
                       {p.customMarkupPct != null
                         ? `Markup custom: ${p.customMarkupPct}%`
@@ -148,9 +154,12 @@ export function CustomerSpecialProducts({
                 </div>
                 {canWrite && !isEditing && (
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="sm" onClick={() => startEdit(p)}>
-                      Editar
-                    </Button>
+                    {/* Editar es cambiar el markup (F25·8). */}
+                    {canSeeMargins && (
+                      <Button variant="ghost" size="sm" onClick={() => startEdit(p)}>
+                        Editar
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       size="sm"
@@ -192,7 +201,7 @@ export function CustomerSpecialProducts({
           <div className="rounded-md border border-dashed p-3">
             <p className="mb-2 text-sm font-medium">Asignar producto</p>
             <div className="grid gap-2 sm:grid-cols-3">
-              <div className="sm:col-span-2 space-y-1.5">
+              <div className={`space-y-1.5 ${canSeeMargins ? 'sm:col-span-2' : 'sm:col-span-3'}`}>
                 <Label className="text-xs">Producto</Label>
                 <select
                   value={draft.productId}
@@ -208,17 +217,19 @@ export function CustomerSpecialProducts({
                   ))}
                 </select>
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Markup% override</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  step="0.5"
-                  value={draft.customMarkupPct}
-                  onChange={(e) => setDraft({ ...draft, customMarkupPct: e.target.value })}
-                  placeholder="opcional"
-                />
-              </div>
+              {canSeeMargins && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Markup% override</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    value={draft.customMarkupPct}
+                    onChange={(e) => setDraft({ ...draft, customMarkupPct: e.target.value })}
+                    placeholder="opcional"
+                  />
+                </div>
+              )}
             </div>
             <div className="mt-2 flex justify-end">
               <Button onClick={addProduct} disabled={adding || !draft.productId}>

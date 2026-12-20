@@ -39,15 +39,18 @@ export interface MaterialDto {
   colorHex: string | null;
   densityGCm3: number | null;
   wastePct: number;
-  /** Logic C v3 — % aplicado al costo bruto del insumo para reposición de stock. */
-  replenishmentMarkupPct: number;
+  /**
+   * Logic C v3 — % aplicado al costo bruto del insumo para reposición de stock.
+   * Llega solo con "Ver costos y márgenes" (F25·8), igual que `currentPrice`.
+   */
+  replenishmentMarkupPct?: number;
   currentStock: number;
   minStock: number;
   lowStockAlert: boolean;
   notes: string | null;
   imageUrl: string | null;
   isActive: boolean;
-  currentPrice: {
+  currentPrice?: {
     id: string;
     price: number;
     packSize: number | null;
@@ -96,6 +99,9 @@ export function MaterialsView({
 }) {
   const can = useHasPermission();
   const canWrite = can('material:write');
+  // El precio vigente, el historial de precios y el reabastecimiento piden
+  // "Ver costos y márgenes" (F25·8): sin él, la API no los manda.
+  const canSeeCost = can('pricing:margins:read');
   const router = useRouter();
   const confirm = useConfirm();
   const [materials, setMaterials] = useState(initialMaterials);
@@ -251,9 +257,15 @@ export function MaterialsView({
               <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
                 <th className="py-2 pr-4 font-medium">Insumo</th>
                 <th className="py-2 pr-4 font-medium">Stock</th>
-                <th className="py-2 pr-4 font-medium">Desperdicio · Reab.</th>
-                <th className="py-2 pr-4 font-medium">Precio vigente</th>
-                <th className="py-2 pr-4 font-medium">Proveedor</th>
+                <th className="py-2 pr-4 font-medium">
+                  {canSeeCost ? 'Desperdicio · Reab.' : 'Desperdicio'}
+                </th>
+                {canSeeCost && (
+                  <>
+                    <th className="py-2 pr-4 font-medium">Precio vigente</th>
+                    <th className="py-2 pr-4 font-medium">Proveedor</th>
+                  </>
+                )}
                 <th className="py-2 font-medium" />
               </tr>
             </thead>
@@ -304,9 +316,7 @@ export function MaterialsView({
                               {isFilamentParent && hasChildren
                                 ? ` · ${children.length} variante${children.length === 1 ? '' : 's'}`
                                 : ''}
-                              {isFilamentParent && !hasChildren
-                                ? ' · sin variantes'
-                                : ''}
+                              {isFilamentParent && !hasChildren ? ' · sin variantes' : ''}
                               {m.sku && ` · ${m.sku}`}
                             </div>
                           </div>
@@ -318,9 +328,7 @@ export function MaterialsView({
                         ) : (
                           <>
                             <div className={lowStock ? 'text-destructive' : ''}>
-                              <span className="font-mono">
-                                {formatNumber(m.currentStock, 3)}
-                              </span>{' '}
+                              <span className="font-mono">{formatNumber(m.currentStock, 3)}</span>{' '}
                               <span className="text-xs text-muted-foreground">
                                 {m.unit.toLowerCase()}
                               </span>
@@ -334,54 +342,58 @@ export function MaterialsView({
                         )}
                       </td>
                       <td className="py-3 pr-4 font-mono">
-                        {formatNumber(m.wastePct)}%{' '}
-                        <span className="text-[10px] text-muted-foreground">·</span>{' '}
-                        <span className="text-muted-foreground">
-                          {formatNumber(m.replenishmentMarkupPct)}%
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4 font-mono">
-                        {m.currentPrice ? (
+                        {formatNumber(m.wastePct)}%
+                        {canSeeCost && (
                           <>
-                            {formatMoney(m.currentPrice.price, m.currentPrice.currency)}
-                            {m.currentPrice.packSize != null &&
-                              m.currentPrice.packPrice != null && (
-                                <div className="text-[10px] font-normal text-muted-foreground">
-                                  {formatMoney(
-                                    m.currentPrice.packPrice,
-                                    m.currentPrice.currency,
-                                  )}{' '}
-                                  / {m.currentPrice.packSize} {m.unit.toLowerCase()}
-                                </div>
-                              )}
+                            {' '}
+                            <span className="text-[10px] text-muted-foreground">·</span>{' '}
+                            <span className="text-muted-foreground">
+                              {formatNumber(m.replenishmentMarkupPct ?? 0)}%
+                            </span>
                           </>
-                        ) : (
-                          '—'
                         )}
                       </td>
-                      <td className="py-3 pr-4 text-muted-foreground">
-                        {m.currentPrice?.supplierName ?? '—'}
-                      </td>
+                      {canSeeCost && (
+                        <td className="py-3 pr-4 font-mono">
+                          {m.currentPrice ? (
+                            <>
+                              {formatMoney(m.currentPrice.price, m.currentPrice.currency)}
+                              {m.currentPrice.packSize != null &&
+                                m.currentPrice.packPrice != null && (
+                                  <div className="text-[10px] font-normal text-muted-foreground">
+                                    {formatMoney(m.currentPrice.packPrice, m.currentPrice.currency)}{' '}
+                                    / {m.currentPrice.packSize} {m.unit.toLowerCase()}
+                                  </div>
+                                )}
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      )}
+                      {canSeeCost && (
+                        <td className="py-3 pr-4 text-muted-foreground">
+                          {m.currentPrice?.supplierName ?? '—'}
+                        </td>
+                      )}
                       <td className="py-3 text-right">
                         <div className="flex justify-end gap-1">
                           {!isFilamentParent && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setShowingStockFor(m)}
-                            >
+                            <Button variant="ghost" size="sm" onClick={() => setShowingStockFor(m)}>
                               <Boxes className="h-4 w-4" />
                               <span className="hidden sm:inline">Stock</span>
                             </Button>
                           )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setShowingPricesFor(m)}
-                          >
-                            <History className="h-4 w-4" />
-                            <span className="hidden sm:inline">Precios</span>
-                          </Button>
+                          {canSeeCost && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setShowingPricesFor(m)}
+                            >
+                              <History className="h-4 w-4" />
+                              <span className="hidden sm:inline">Precios</span>
+                            </Button>
+                          )}
                           {canWrite && isFilamentParent && (
                             <Button
                               variant="ghost"
@@ -417,8 +429,7 @@ export function MaterialsView({
                     {isFilamentParent &&
                       isExpanded &&
                       children.map((c) => {
-                        const childLow =
-                          c.lowStockAlert && c.currentStock < c.minStock;
+                        const childLow = c.lowStockAlert && c.currentStock < c.minStock;
                         return (
                           <tr key={c.id} className={`bg-card ${c.isActive ? '' : 'opacity-60'}`}>
                             <td className="py-2 pr-4 pl-8">
@@ -439,18 +450,14 @@ export function MaterialsView({
                                     )}
                                   </div>
                                   {c.sku && (
-                                    <div className="text-xs text-muted-foreground">
-                                      {c.sku}
-                                    </div>
+                                    <div className="text-xs text-muted-foreground">{c.sku}</div>
                                   )}
                                 </div>
                               </div>
                             </td>
                             <td className="py-2 pr-4">
                               <div className={childLow ? 'text-destructive' : ''}>
-                                <span className="font-mono">
-                                  {formatNumber(c.currentStock, 3)}
-                                </span>{' '}
+                                <span className="font-mono">{formatNumber(c.currentStock, 3)}</span>{' '}
                                 <span className="text-xs text-muted-foreground">
                                   {c.unit.toLowerCase()}
                                 </span>
@@ -461,13 +468,15 @@ export function MaterialsView({
                                 </div>
                               )}
                             </td>
-                            <td className="py-2 pr-4 font-mono text-muted-foreground">
-                              hereda
-                            </td>
-                            <td className="py-2 pr-4 font-mono text-muted-foreground">
-                              hereda
-                            </td>
-                            <td className="py-2 pr-4 text-muted-foreground">—</td>
+                            <td className="py-2 pr-4 font-mono text-muted-foreground">hereda</td>
+                            {canSeeCost && (
+                              <>
+                                <td className="py-2 pr-4 font-mono text-muted-foreground">
+                                  hereda
+                                </td>
+                                <td className="py-2 pr-4 text-muted-foreground">—</td>
+                              </>
+                            )}
                             <td className="py-2 text-right">
                               <div className="flex justify-end gap-1">
                                 <Button
@@ -490,11 +499,7 @@ export function MaterialsView({
                                       Editar
                                     </Button>
                                     {c.isActive && (
-                                      <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => remove(c)}
-                                      >
+                                      <Button variant="ghost" size="sm" onClick={() => remove(c)}>
                                         ✕
                                       </Button>
                                     )}
@@ -510,7 +515,10 @@ export function MaterialsView({
               })}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
+                  <td
+                    colSpan={canSeeCost ? 6 : 4}
+                    className="py-8 text-center text-sm text-muted-foreground"
+                  >
                     Sin insumos cargados.
                   </td>
                 </tr>

@@ -3,6 +3,7 @@
 import { ExternalLink } from 'lucide-react';
 import { formatMoney, formatNumber } from '@/lib/format';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PricingWarnings } from '@/components/pricing-warnings';
 import { useHasPermission } from '@/components/user-provider';
 
 type ChannelKind = 'DIRECT_SALE' | 'CASH' | 'MARKETPLACE' | 'CUSTOM';
@@ -60,6 +61,11 @@ export interface ProductPricesResponse {
   profitPerUnit?: number;
   /** baseMarkupPct efectivo de la categoría del producto. */
   targetMarkupPct?: number;
+  /**
+   * Los avisos del costeo (un filamento o un insumo sin precio vigente), sin
+   * montos: llegan a todos (F25·8).
+   */
+  costWarnings?: string[];
   channels: ChannelPriceBlock[];
 }
 
@@ -122,10 +128,12 @@ export function ProductPrices({
                 href={`/categorias/${categoryId}`}
                 className="inline-flex items-center gap-1 underline"
               >
-                Editar escalas de la categoría
+                {canSeeMargins ? 'Editar escalas de la categoría' : 'Ver escalas de la categoría'}
                 <ExternalLink className="h-3 w-3" />
               </a>
             </p>
+            {/* Con el permiso, el panel de costo ya muestra estos avisos (F25·8). */}
+            {!canSeeMargins && <PricingWarnings warnings={prices.costWarnings} />}
           </div>
         </div>
       </CardHeader>

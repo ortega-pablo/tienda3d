@@ -43,7 +43,8 @@ export interface CustomerProductOverrideDto {
   customerId: string;
   productId: string;
   productName: string;
-  customMarkupPct: number | null;
+  /** Llega solo con "Ver costos y márgenes" (F25·8). */
+  customMarkupPct?: number | null;
   notes: string | null;
 }
 

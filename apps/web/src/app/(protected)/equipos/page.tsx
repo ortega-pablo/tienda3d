@@ -1,20 +1,7 @@
 import { api } from '@/lib/api-server';
-import { requirePermission } from '@/lib/auth';
+import { hasPermission, requirePermission } from '@/lib/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { MachinesList } from './machines-list';
-
-interface MachineDto {
-  id: string;
-  name: string;
-  isActive: boolean;
-  acquisitionCost: number;
-  residualValue: number;
-  usefulLifeHours: number;
-  powerW: number;
-  annualMaintenance: number;
-  annualUsageHours: number;
-  notes: string | null;
-}
+import { MachinesList, type MachineDto } from './machines-list';
 
 interface MachineHour {
   machineId: string | null;
@@ -26,10 +13,13 @@ interface MachineHour {
 }
 
 export default async function MachinesPage() {
-  await requirePermission('machine:read');
+  const user = await requirePermission('machine:read');
+  // El costo de los equipos y la hora-máquina piden "Ver costos y márgenes"
+  // (F25·8): sin él, la API no los manda.
+  const canSeeMargins = hasPermission(user, 'pricing:margins:read');
   const [machines, hour] = await Promise.all([
     api<MachineDto[]>('/machines'),
-    api<MachineHour>('/machines/active/hour-cost'),
+    canSeeMargins ? api<MachineHour>('/machines/active/hour-cost') : Promise.resolve(null),
   ]);
 
   return (

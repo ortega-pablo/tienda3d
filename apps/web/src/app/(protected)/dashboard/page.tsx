@@ -19,7 +19,8 @@ interface DashboardKpis {
     minStock: number;
     unit: string;
   }>;
-  stockValue: number;
+  /** Sale del precio vigente de los insumos: llega solo con "Ver costos y márgenes" (F25·8). */
+  stockValue?: number;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -56,7 +57,9 @@ export default async function DashboardPage() {
 
       {kpis && (
         <>
-          <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <section
+            className={`grid gap-4 md:grid-cols-2 ${kpis.stockValue != null ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}
+          >
             <KpiCard
               icon={<FileText className="h-5 w-5" />}
               title="Cotizaciones del mes"
@@ -79,12 +82,14 @@ export default async function DashboardPage() {
                 secondary={`órdenes · ${kpis.productionsActive} activas`}
               />
             )}
-            <KpiCard
-              icon={<Boxes className="h-5 w-5" />}
-              title="Valor en stock"
-              primary={formatMoney(kpis.stockValue)}
-              secondary="Insumos × precio vigente"
-            />
+            {kpis.stockValue != null && (
+              <KpiCard
+                icon={<Boxes className="h-5 w-5" />}
+                title="Valor en stock"
+                primary={formatMoney(kpis.stockValue)}
+                secondary="Insumos × precio vigente"
+              />
+            )}
             <KpiCard
               icon={<AlertTriangle className="h-5 w-5" />}
               title="Alertas de stock"

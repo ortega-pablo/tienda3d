@@ -26,6 +26,30 @@ export interface MachineInput {
   notes?: string | null;
 }
 
+/** Lo que vale un equipo: lo ve y lo carga solo quien tiene "Ver costos y márgenes" (F25·8). */
+export const MACHINE_COST_FIELDS = [
+  'acquisitionCost',
+  'residualValue',
+  'annualMaintenance',
+] as const;
+
+/**
+ * Un equipo sin su costo (adquisición, valor residual y mantenimiento), para
+ * quien no tiene "Ver costos y márgenes" (F25·8, D26): ve el nombre, si está
+ * activo, el consumo y las horas.
+ */
+export function machineWithoutCost(
+  machine: MachineDto,
+): Omit<MachineDto, (typeof MACHINE_COST_FIELDS)[number]> {
+  const {
+    acquisitionCost: _acquisition,
+    residualValue: _residual,
+    annualMaintenance: _maintenance,
+    ...rest
+  } = machine;
+  return rest;
+}
+
 @Injectable()
 export class MachinesService {
   constructor(private readonly prisma: PrismaService) {}

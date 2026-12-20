@@ -14,12 +14,13 @@ import {
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { AffectsPrices } from '@/common/price-inputs/affects-prices.decorator';
-import { Permissions } from '@/common/decorators/permissions.decorator';
+import { MARGINS_PERMISSION, Permissions } from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
-import { CategoriesService } from './categories.service';
-import { CategoryTiersService } from './category-tiers.service';
+import { assertCanChangeMargins } from '../pricing/margins';
+import { CategoriesService, categoryWithoutMargins } from './categories.service';
+import { CategoryTiersService, tiersWithoutMargins } from './category-tiers.service';
 import { queryBoolean } from '@/common/utils/query-boolean';
 
 const inputSchema = z.object({
@@ -57,6 +58,14 @@ const replaceTiersSchema = z.object({
   tiers: z.array(tierItemSchema),
 });
 
+/**
+ * El markup base y el de cada escala salen y se cargan solo con "Ver costos y
+ * márgenes" (F25·8, D26). Sin él, se da de alta y se edita una categoría sin
+ * markup base; lo carga después quien tiene el permiso.
+ */
+const canSeeMargins = (user: AccessPayload) => user.permissions.includes(MARGINS_PERMISSION);
+const MARGIN_FIELDS = ['baseMarkupPct'] as const;
+
 @UseGuards(PermissionsGuard)
 @Controller('categories')
 export class CategoriesController {
@@ -67,31 +76,47 @@ export class CategoriesController {
 
   @Permissions('category:read')
   @Get()
-  list(@Query(ZodValidation(listQuerySchema)) query: z.infer<typeof listQuerySchema>) {
-    if (query.flat) return this.categories.listFlat({ activeOnly: query.activeOnly });
-    return this.categories.listTree({ activeOnly: query.activeOnly });
+  async list(
+    @Query(ZodValidation(listQuerySchema)) query: z.infer<typeof listQuerySchema>,
+    @CurrentUser() user: AccessPayload,
+  ) {
+    const categories = query.flat
+      ? await this.categories.listFlat({ activeOnly: query.activeOnly })
+      : await this.categories.listTree({ activeOnly: query.activeOnly });
+    return canSeeMargins(user) ? categories : categories.map(categoryWithoutMargins);
   }
 
   @Permissions('category:read')
   @Get(':id')
-  get(@Param('id') id: string) {
-    return this.categories.get(id);
+  async get(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
+    const category = await this.categories.get(id);
+    return canSeeMargins(user) ? category : categoryWithoutMargins(category);
   }
 
   @Permissions('category:write')
   @Post()
-  create(@Body(ZodValidation(inputSchema)) body: z.infer<typeof inputSchema>) {
-    return this.categories.create(body);
+  async create(
+    @Body(ZodValidation(inputSchema)) body: z.infer<typeof inputSchema>,
+    @CurrentUser() user: AccessPayload,
+  ) {
+    const margins = canSeeMargins(user);
+    assertCanChangeMargins(body, MARGIN_FIELDS, margins);
+    const category = await this.categories.create(body);
+    return margins ? category : categoryWithoutMargins(category);
   }
 
   @Permissions('category:write')
   @AffectsPrices('Markup de categoría')
   @Patch(':id')
-  update(
+  async update(
     @Param('id') id: string,
     @Body(ZodValidation(updateSchema)) body: z.infer<typeof updateSchema>,
+    @CurrentUser() user: AccessPayload,
   ) {
-    return this.categories.update(id, body);
+    const margins = canSeeMargins(user);
+    assertCanChangeMargins(body, MARGIN_FIELDS, margins);
+    const category = await this.categories.update(id, body);
+    return margins ? category : categoryWithoutMargins(category);
   }
 
   @Permissions('category:write')
@@ -110,18 +135,21 @@ export class CategoriesController {
    */
   @Permissions('category:read')
   @Get(':id/tiers')
-  listTiers(
+  async listTiers(
     @Param('id') id: string,
     @Query(ZodValidation(tiersQuerySchema)) query: z.infer<typeof tiersQuerySchema>,
+    @CurrentUser() user: AccessPayload,
   ) {
-    return this.tiers.list(id, query.channelId);
+    const resolution = await this.tiers.list(id, query.channelId);
+    return canSeeMargins(user) ? resolution : tiersWithoutMargins(resolution);
   }
 
   /**
    * Reemplaza atómicamente el set de tiers de `(categoryId, channelId)`.
-   * Body `tiers: []` borra las propias (vuelve a heredar del padre).
+   * Body `tiers: []` borra las propias (vuelve a heredar del padre). Cada
+   * escala lleva su markup: pide además "Ver costos y márgenes" (F25·8).
    */
-  @Permissions('category:write')
+  @Permissions('category:write', MARGINS_PERMISSION)
   @AffectsPrices('Escalas de categoría')
   @Put(':id/tiers')
   replaceTiers(

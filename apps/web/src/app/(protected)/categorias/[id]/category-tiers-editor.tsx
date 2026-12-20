@@ -18,7 +18,8 @@ export interface CategoryDetailDto {
   name: string;
   slug: string;
   parentId: string | null;
-  baseMarkupPct: number | null;
+  /** Llega solo con "Ver costos y márgenes" (F25·8). */
+  baseMarkupPct?: number | null;
   isActive: boolean;
 }
 
@@ -34,7 +35,8 @@ interface TierDto {
   id: string;
   minQty: number;
   maxQty: number | null;
-  markupPct: number;
+  /** Llega solo con "Ver costos y márgenes" (F25·8). */
+  markupPct?: number;
   notes: string | null;
 }
 
@@ -57,7 +59,7 @@ function fromDto(tiers: TierDto[]): TierDraft[] {
     id: t.id,
     minQty: String(t.minQty),
     maxQty: t.maxQty == null ? '' : String(t.maxQty),
-    markupPct: String(t.markupPct),
+    markupPct: t.markupPct == null ? '' : String(t.markupPct),
   }));
 }
 
@@ -71,7 +73,11 @@ export function CategoryTiersEditor({
   tiersByChannel: Record<string, TiersResolution>;
 }) {
   const can = useHasPermission();
-  const canWrite = can('category:write');
+  // El markup base y el de cada escala piden "Ver costos y márgenes" (F25·8):
+  // sin él no se muestran, y las escalas, que se guardan con su markup, no se
+  // editan.
+  const canSeeMargins = can('pricing:margins:read');
+  const canWrite = can('category:write') && canSeeMargins;
   const router = useRouter();
 
   const [activeChannelId, setActiveChannelId] = useState<string>(channels[0]?.id ?? '');
@@ -106,7 +112,8 @@ export function CategoryTiersEditor({
   const [baseMarkup, setBaseMarkup] = useState(
     category.baseMarkupPct != null ? String(category.baseMarkupPct) : '',
   );
-  const baseChanged = baseMarkup !== (category.baseMarkupPct != null ? String(category.baseMarkupPct) : '');
+  const baseChanged =
+    baseMarkup !== (category.baseMarkupPct != null ? String(category.baseMarkupPct) : '');
 
   const saveBase = async () => {
     if (!canWrite) return;
@@ -249,45 +256,47 @@ export function CategoryTiersEditor({
   return (
     <div className="space-y-6">
       {/* ----- Markup base ----- */}
-      <div className="rounded-md border bg-muted/20 p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex-1 min-w-[200px] space-y-1.5">
-            <Label>
-              Markup base{' '}
-              <span className="text-xs font-normal text-muted-foreground">
-                — fallback cuando ninguna escala cubre la cantidad
-              </span>
-            </Label>
-            <div className="flex items-center gap-2">
-              <div className="relative w-32">
-                <Input
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={baseMarkup}
-                  onChange={(e) => setBaseMarkup(e.target.value)}
-                  disabled={!canWrite}
-                  placeholder={category.parentId ? 'hereda del padre' : '100'}
-                  className="pr-7 font-mono"
-                />
-                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
-                  %
+      {canSeeMargins && (
+        <div className="rounded-md border bg-muted/20 p-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex-1 min-w-[200px] space-y-1.5">
+              <Label>
+                Markup base{' '}
+                <span className="text-xs font-normal text-muted-foreground">
+                  — fallback cuando ninguna escala cubre la cantidad
                 </span>
+              </Label>
+              <div className="flex items-center gap-2">
+                <div className="relative w-32">
+                  <Input
+                    type="number"
+                    step="any"
+                    min="0"
+                    value={baseMarkup}
+                    onChange={(e) => setBaseMarkup(e.target.value)}
+                    disabled={!canWrite}
+                    placeholder={category.parentId ? 'hereda del padre' : '100'}
+                    className="pr-7 font-mono"
+                  />
+                  <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+                    %
+                  </span>
+                </div>
+                {canWrite && baseChanged && (
+                  <Button size="sm" onClick={saveBase}>
+                    <Save className="h-4 w-4" /> Guardar
+                  </Button>
+                )}
               </div>
-              {canWrite && baseChanged && (
-                <Button size="sm" onClick={saveBase}>
-                  <Save className="h-4 w-4" /> Guardar
-                </Button>
+              {category.parentId && baseMarkup.trim() === '' && (
+                <p className="text-xs text-muted-foreground">
+                  Vacío = hereda el markup base del padre.
+                </p>
               )}
             </div>
-            {category.parentId && baseMarkup.trim() === '' && (
-              <p className="text-xs text-muted-foreground">
-                Vacío = hereda el markup base del padre.
-              </p>
-            )}
           </div>
         </div>
-      </div>
+      )}
 
       {/* ----- Tabs por canal ----- */}
       <div className="flex gap-1 overflow-x-auto border-b">
@@ -359,7 +368,8 @@ export function CategoryTiersEditor({
                   {activeResolution.tiers.map((t) => (
                     <li key={t.id}>
                       {t.minQty}
-                      {t.maxQty == null ? '+' : `-${t.maxQty}`} → {t.markupPct}%
+                      {t.maxQty == null ? '+' : `-${t.maxQty}`}
+                      {canSeeMargins && <> → {t.markupPct}%</>}
                     </li>
                   ))}
                 </ul>
@@ -379,6 +389,7 @@ export function CategoryTiersEditor({
             <TierTable
               tiers={activeDraft}
               canWrite={canWrite}
+              showMarkup={canSeeMargins}
               onAdd={() => addTier(activeChannel.id)}
               onUpdate={(idx, patch) => updateTier(activeChannel.id, idx, patch)}
               onRemove={(idx) => removeTier(activeChannel.id, idx)}
@@ -402,12 +413,15 @@ export function CategoryTiersEditor({
 function TierTable({
   tiers,
   canWrite,
+  showMarkup,
   onAdd,
   onUpdate,
   onRemove,
 }: {
   tiers: TierDraft[];
   canWrite: boolean;
+  /** El markup de cada escala, solo con "Ver costos y márgenes" (F25·8). */
+  showMarkup: boolean;
   onAdd: () => void;
   onUpdate: (idx: number, patch: Partial<TierDraft>) => void;
   onRemove: (idx: number) => void;
@@ -427,7 +441,7 @@ function TierTable({
                 <th className="py-2 pr-3 font-medium">#</th>
                 <th className="py-2 pr-3 font-medium">Desde</th>
                 <th className="py-2 pr-3 font-medium">Hasta</th>
-                <th className="py-2 pr-3 font-medium text-right">Markup %</th>
+                {showMarkup && <th className="py-2 pr-3 font-medium text-right">Markup %</th>}
                 {canWrite && <th className="py-2 pr-3" />}
               </tr>
             </thead>
@@ -456,17 +470,19 @@ function TierTable({
                       className="w-24 font-mono"
                     />
                   </td>
-                  <td className="py-2 pr-3 text-right">
-                    <Input
-                      type="number"
-                      step="any"
-                      min={0}
-                      value={t.markupPct}
-                      onChange={(e) => onUpdate(idx, { markupPct: e.target.value })}
-                      disabled={!canWrite}
-                      className="w-24 font-mono text-right"
-                    />
-                  </td>
+                  {showMarkup && (
+                    <td className="py-2 pr-3 text-right">
+                      <Input
+                        type="number"
+                        step="any"
+                        min={0}
+                        value={t.markupPct}
+                        onChange={(e) => onUpdate(idx, { markupPct: e.target.value })}
+                        disabled={!canWrite}
+                        className="w-24 font-mono text-right"
+                      />
+                    </td>
+                  )}
                   {canWrite && (
                     <td className="py-2 pr-3">
                       <Button

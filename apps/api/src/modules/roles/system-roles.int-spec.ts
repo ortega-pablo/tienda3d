@@ -25,6 +25,8 @@ const ADMINISTRACION = ['/users', '/roles', '/roles/permissions', '/audit', '/in
 /** La configuración de llaveros, que lee el cotizador de llaveros. */
 const LLAVEROS = ['/keychain-defaults', '/keychain-scale-tiers'];
 const PARAMETROS = ['/parameters', '/parameters/machine-hour'];
+/** La hora-máquina es todo costo: desde F25·8 pide además "Ver costos y márgenes". */
+const HORA_MAQUINA = '/parameters/machine-hour';
 
 type Role = 'admin' | 'operator' | 'viewer';
 const PASSWORD = 'clave-de-prueba';
@@ -125,9 +127,10 @@ describe('[int] Administración por rol de sistema (F25·1)', () => {
 
   it('el operador recibe 403 en Administración y 200 en Parámetros y la configuración de llaveros', async () => {
     expect(await statuses('operator', ADMINISTRACION)).toEqual(all(ADMINISTRACION, 403));
-    expect(await statuses('operator', [...LLAVEROS, ...PARAMETROS])).toEqual(
-      all([...LLAVEROS, ...PARAMETROS], 200),
-    );
+    expect(await statuses('operator', [...LLAVEROS, ...PARAMETROS])).toEqual({
+      ...all([...LLAVEROS, ...PARAMETROS], 200),
+      [HORA_MAQUINA]: 403,
+    });
   });
 
   it('el de solo lectura recibe 403 en Administración, Parámetros y la configuración de llaveros', async () => {
