@@ -1,7 +1,5 @@
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { verifyEvent } from '@/common/integration-auth/event-signature';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
@@ -9,6 +7,7 @@ import { WebProductsService } from '@/modules/web-catalog/web-products.service';
 import { WebPublicationService } from '@/modules/web-catalog/web-publication.service';
 import { WebSettingsService } from '@/modules/web-catalog/web-settings.service';
 import { WebVariantsService } from '@/modules/web-catalog/web-variants.service';
+import { FakeStorefront } from '../../../test/fake-storefront';
 import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 import {
   GIVE_UP_AFTER_MS,
@@ -20,34 +19,6 @@ import {
 import { OutboxService } from './outbox.service';
 
 const SECRET = 's'.repeat(40);
-
-/** El receptor del sitio: se prende y se apaga, y guarda lo que recibe. */
-class FakeStorefront {
-  server: Server | null = null;
-  received: Array<{ headers: IncomingHttpHeaders; body: string }> = [];
-  status = 200;
-  port = 0;
-
-  async start(port = 0): Promise<void> {
-    this.server = createServer((req, res) => {
-      const chunks: Buffer[] = [];
-      req.on('data', (c: Buffer) => chunks.push(c));
-      req.on('end', () => {
-        this.received.push({ headers: req.headers, body: Buffer.concat(chunks).toString('utf8') });
-        res.statusCode = this.status;
-        res.end();
-      });
-    });
-    await new Promise<void>((resolve) => this.server!.listen(port, '127.0.0.1', resolve));
-    this.port = (this.server.address() as AddressInfo).port;
-  }
-
-  async stop(): Promise<void> {
-    if (!this.server) return;
-    await new Promise<void>((resolve) => this.server!.close(() => resolve()));
-    this.server = null;
-  }
-}
 
 /**
  * F11·3: los avisos al sitio se escriben con el cambio y se reintentan hasta
