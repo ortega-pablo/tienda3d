@@ -12,11 +12,13 @@ import {
   Palette,
   Plus,
 } from 'lucide-react';
+import type { RemovalOutcome, RemovalResultDto } from '@tienda3d/shared';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
 import { useConfirm } from '@/components/confirm-provider';
 import { formatMoney, formatNumber } from '@/lib/format';
+import { ReactivateButton } from '@/components/reactivate-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useHasPermission } from '@/components/user-provider';
@@ -155,11 +157,8 @@ export function MaterialsView({
     router.refresh();
   };
 
-  const handlePricesUpdated = (m: MaterialDto) => {
-    setMaterials((list) => list.map((x) => (x.id === m.id ? m : x)));
-  };
-
-  const handleStockUpdated = (m: MaterialDto) => {
+  /** Pone en la lista la fila que devolvió la API: un insumo, o un color dentro de su filamento. */
+  const replaceMaterial = (m: MaterialDto) => {
     setMaterials((list) => {
       if (m.parentId) {
         return list.map((p) =>
@@ -172,17 +171,56 @@ export function MaterialsView({
     });
   };
 
+  /** Saca de la lista un insumo que se borró, o un color de su filamento. */
+  const dropMaterial = (m: MaterialDto) => {
+    setMaterials((list) =>
+      m.parentId
+        ? list.map((p) =>
+            p.id === m.parentId
+              ? { ...p, children: (p.children ?? []).filter((c) => c.id !== m.id) }
+              : p,
+          )
+        : list.filter((x) => x.id !== m.id),
+    );
+  };
+
+  /**
+   * Vuelve a activo un insumo o un color (F26·5). Un filamento vuelve con sus
+   * colores, y un color, con su filamento si estaba inactivo: se vuelve a leer
+   * la fila del filamento entera.
+   */
+  const reactivate = async (m: MaterialDto, parent?: MaterialDto) => {
+    try {
+      const updated = await api<MaterialDto>(`/materials/${m.id}`, {
+        method: 'PATCH',
+        body: { isActive: true },
+      });
+      replaceMaterial(parent ? await api<MaterialDto>(`/materials/${parent.id}`) : updated);
+      toast.success(reactivatedMessage(m, parent));
+      router.refresh();
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  /**
+   * "✕": sin historia se borra y sale de la lista; con historia la API lo
+   * desactiva (un filamento, con sus colores) y se vuelve a leer la fila, que
+   * queda inactiva con "Reactivar" (F27·4).
+   */
   const remove = async (m: MaterialDto) => {
-    const label = m.parentId ? 'variante' : 'insumo';
     const ok = await confirm({
-      title: `¿Eliminar ${label} "${m.name}"?`,
+      title: `¿Eliminar ${m.parentId ? 'variante' : 'insumo'} "${m.name}"?`,
+      description: removalWarning(m),
       confirmLabel: 'Eliminar',
       variant: 'destructive',
     });
     if (!ok) return;
     try {
-      await api(`/materials/${m.id}`, { method: 'DELETE' });
-      toast.success(`${label === 'variante' ? 'Variante' : 'Insumo'} eliminado.`);
+      const { outcome } = await api<RemovalResultDto>(`/materials/${m.id}`, { method: 'DELETE' });
+      if (outcome === 'deleted') dropMaterial(m);
+      else replaceMaterial(await api<MaterialDto>(`/materials/${m.id}`));
+      toast.success(removedMessage(m, outcome));
       router.refresh();
     } catch (err) {
       handleApiError(err);
@@ -416,10 +454,19 @@ export function MaterialsView({
                               >
                                 Editar
                               </Button>
-                              {m.isActive && (
+                              {m.isActive ? (
                                 <Button variant="ghost" size="sm" onClick={() => remove(m)}>
                                   ✕
                                 </Button>
+                              ) : (
+                                <ReactivateButton
+                                  onReactivate={() => reactivate(m)}
+                                  title={
+                                    children.some((c) => !c.isActive)
+                                      ? 'Vuelve con sus variantes'
+                                      : undefined
+                                  }
+                                />
                               )}
                             </>
                           )}
@@ -498,10 +545,17 @@ export function MaterialsView({
                                     >
                                       Editar
                                     </Button>
-                                    {c.isActive && (
+                                    {c.isActive ? (
                                       <Button variant="ghost" size="sm" onClick={() => remove(c)}>
                                         ✕
                                       </Button>
+                                    ) : (
+                                      <ReactivateButton
+                                        onReactivate={() => reactivate(c, m)}
+                                        title={
+                                          m.isActive ? undefined : `Vuelve junto con "${m.name}"`
+                                        }
+                                      />
                                     )}
                                   </>
                                 )}
@@ -544,7 +598,7 @@ export function MaterialsView({
           suppliers={suppliers}
           onClose={() => setShowingPricesFor(null)}
           onMaterialUpdated={(m) => {
-            handlePricesUpdated(m);
+            replaceMaterial(m);
             setShowingPricesFor(m);
           }}
         />
@@ -554,7 +608,7 @@ export function MaterialsView({
           material={showingStockFor}
           onClose={() => setShowingStockFor(null)}
           onMaterialUpdated={(m) => {
-            handleStockUpdated(m);
+            replaceMaterial(m);
             setShowingStockFor(m);
             // Si se abrió desde "Editar", el formulario muestra el stock nuevo.
             setDialog((d) => (d?.material?.id === m.id ? { ...d, material: m } : d));
@@ -563,6 +617,46 @@ export function MaterialsView({
       )}
     </div>
   );
+}
+
+/** Qué historia hace que "✕" lo desactive en lugar de borrarlo (`MaterialsService.remove`). */
+function removalWarning(m: MaterialDto): string {
+  if (m.parentId) return 'Si tiene movimientos de stock, se desactiva en lugar de eliminarse.';
+  if (m.type === 'FILAMENT') {
+    return (m.children ?? []).length > 0
+      ? 'Si tiene movimientos de stock en alguna de sus variantes, se desactiva junto con sus variantes en lugar de eliminarse.'
+      : 'Si tiene movimientos de stock, se desactiva en lugar de eliminarse.';
+  }
+  return 'Si tiene movimientos de stock o está en un producto, se desactiva en lugar de eliminarse.';
+}
+
+/** Lo que pasó al borrarlo, según la API: eliminado, o desactivado por su historia. */
+function removedMessage(m: MaterialDto, outcome: RemovalOutcome): string {
+  if (m.parentId) {
+    return outcome === 'deleted'
+      ? 'Variante eliminada.'
+      : 'Variante desactivada: tiene movimientos de stock.';
+  }
+  if (outcome === 'deleted') return 'Insumo eliminado.';
+  if (m.type !== 'FILAMENT') {
+    return 'Insumo desactivado: tiene movimientos de stock o está en un producto.';
+  }
+  const variants = (m.children ?? []).filter((c) => c.isActive).length;
+  const withVariants =
+    variants === 0 ? '' : `, con ${variants === 1 ? 'su variante' : `sus ${variants} variantes`}`;
+  return `Insumo desactivado${withVariants}: tiene movimientos de stock.`;
+}
+
+/** Qué volvió además del insumo: sus variantes, o el filamento de la variante. */
+function reactivatedMessage(m: MaterialDto, parent?: MaterialDto): string {
+  if (parent) {
+    return parent.isActive
+      ? 'Variante reactivada.'
+      : `Variante reactivada, junto con "${parent.name}".`;
+  }
+  const variants = (m.children ?? []).filter((c) => !c.isActive).length;
+  if (variants === 0) return 'Insumo reactivado.';
+  return `Insumo reactivado, con ${variants === 1 ? 'su variante' : `sus ${variants} variantes`}.`;
 }
 
 function FragmentSafe({ children }: { children: React.ReactNode }) {

@@ -79,9 +79,9 @@ export class AuthService {
   /**
    * Login con bloqueo por cuenta.
    *
-   * El rate limit del throttler es por IP, y la IP es débil como clave: todos
-   * los usuarios entran por la del contenedor `web`, y detrás de NAT comparten
-   * la de la oficina. El contador por cuenta no depende de la red — tras
+   * El rate limit del throttler es por IP de quien entra (F27·10), y la IP es
+   * débil como clave: detrás de NAT el taller comparte la de la oficina, y un
+   * atacante puede cambiar de IP. El contador por cuenta no depende de la red — tras
    * MAX_FAILED_ATTEMPTS fallidos consecutivos el usuario queda bloqueado
    * LOCKOUT_MINUTES, cambie de IP quien lo intente.
    *

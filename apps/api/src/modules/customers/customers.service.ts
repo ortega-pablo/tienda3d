@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { CustomerSource, CustomerSuspensionReason, CustomerType, Prisma } from '@prisma/client';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import { STORE_CATALOG_PERMISSION } from '@/common/decorators/permissions.decorator';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
@@ -522,7 +523,8 @@ export class CustomersWriteService {
     return { id };
   }
 
-  async remove(id: string): Promise<void> {
+  /** Con cotizaciones no se borra: queda inactivo y lo dice (F27·4). */
+  async remove(id: string): Promise<RemovalResultDto> {
     const c = await this.prisma.customer.findUnique({
       where: { id },
       include: { _count: { select: { quotes: true } } },
@@ -532,9 +534,10 @@ export class CustomersWriteService {
     // Si tiene cotizaciones históricas → soft delete (preserva snapshots).
     if (c._count.quotes > 0) {
       await this.prisma.customer.update({ where: { id }, data: { isActive: false } });
-      return;
+      return { outcome: 'deactivated' };
     }
     await this.prisma.customer.delete({ where: { id } });
+    return { outcome: 'deleted' };
   }
 
   // ---- Commitments por categoría ----

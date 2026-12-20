@@ -2,8 +2,13 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
+import { toast } from 'sonner';
+import { api } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
+import { handleApiError } from '@/lib/handle-error';
+import { ReactivateButton } from '@/components/reactivate-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
@@ -42,6 +47,7 @@ export function ProductsList({
   categories: CategoryNode[];
   canWrite: boolean;
 }) {
+  const router = useRouter();
   const [filter, setFilter] = useState<string>('');
   // categoryId seleccionado: '' = todos, NO_CATEGORY = sin categoría, o un id concreto.
   const [categoryFilter, setCategoryFilter] = useState<string>('');
@@ -76,6 +82,20 @@ export function ProductsList({
       return true;
     });
   }, [products, filter, categoryFilter, childrenByParent]);
+
+  /**
+   * Vuelve a activo un producto archivado (F26·5), sin tocar su ficha. Si está
+   * en una publicación de la tienda, sus variantes vuelven a la venta.
+   */
+  const reactivate = async (p: ProductSummaryDto) => {
+    try {
+      await api(`/products/${p.id}`, { method: 'PATCH', body: { isActive: true } });
+      toast.success(`"${p.name}" reactivado.`);
+      router.refresh();
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -181,9 +201,14 @@ export function ProductsList({
                     </span>
                   </td>
                   <td className="py-3 text-right">
-                    <Button asChild variant="ghost" size="sm">
-                      <Link href={`/productos/${p.id}`}>Abrir</Link>
-                    </Button>
+                    <div className="flex justify-end gap-1">
+                      {canWrite && !p.isActive && (
+                        <ReactivateButton onReactivate={() => reactivate(p)} />
+                      )}
+                      <Button asChild variant="ghost" size="sm">
+                        <Link href={`/productos/${p.id}`}>Abrir</Link>
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}

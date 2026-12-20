@@ -1,15 +1,6 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  Param,
-  Patch,
-  Post,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ChannelKind, InvoiceType, TaxMode } from '@prisma/client';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import { z } from 'zod';
 import { AffectsPrices } from '@/common/price-inputs/affects-prices.decorator';
 import { Permissions } from '@/common/decorators/permissions.decorator';
@@ -76,10 +67,10 @@ export class ChannelsController {
     return this.channels.update(id, body);
   }
 
+  // 200 con lo que pasó: con cotizaciones queda inactivo (F27·4).
   @Permissions('channel:write')
   @Delete(':id')
-  @HttpCode(204)
-  async remove(@Param('id') id: string): Promise<void> {
-    await this.channels.remove(id);
+  remove(@Param('id') id: string): Promise<RemovalResultDto> {
+    return this.channels.remove(id);
   }
 }
