@@ -105,6 +105,18 @@ export const webOrderCancelSchema = z
   .strict();
 export type WebOrderCancelInput = z.infer<typeof webOrderCancelSchema>;
 
+/**
+ * Cerrar a mano un arrepentimiento (F23·3). Cómo se resolvió queda en el panel; la
+ * nota, si la hay, le llega al cliente por mail y en la página del pedido (F28·6, D38).
+ */
+export const webOrderWithdrawalResolveSchema = z
+  .object({
+    reason: z.string().trim().min(3, 'Contá cómo se resolvió.').max(500),
+    note: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+export type WebOrderWithdrawalResolveInput = z.infer<typeof webOrderWithdrawalResolveSchema>;
+
 export const webOrderNotesSchema = z
   .object({
     internalNotes: z.string().trim().max(4000),
