@@ -1,6 +1,8 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { AuditService } from '@/modules/audit/audit.service';
+import { assertNewPassword } from '../auth/password-policy';
 import { SessionUsers } from '../auth/session-users';
 
 export interface UserListItem {
@@ -8,9 +10,21 @@ export interface UserListItem {
   email: string;
   name: string;
   isActive: boolean;
+  /** Tiene una contraseña temporal que todavía no cambió (F26·1). */
+  mustChangePassword: boolean;
   role: { id: string; name: string };
   createdAt: Date;
 }
+
+const LIST_SELECT = {
+  id: true,
+  email: true,
+  name: true,
+  isActive: true,
+  mustChangePassword: true,
+  createdAt: true,
+  role: { select: { id: true, name: true } },
+} as const;
 
 /**
  * Cada cambio de un usuario borra lo que la API recuerda de las sesiones
@@ -22,19 +36,13 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sessionUsers: SessionUsers,
+    private readonly audit: AuditService,
   ) {}
 
   async list(): Promise<UserListItem[]> {
     return this.prisma.user.findMany({
       orderBy: { createdAt: 'asc' },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        isActive: true,
-        createdAt: true,
-        role: { select: { id: true, name: true } },
-      },
+      select: LIST_SELECT,
     });
   }
 
@@ -58,14 +66,7 @@ export class UsersService {
         passwordHash,
         roleId: input.roleId,
       },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        isActive: true,
-        createdAt: true,
-        role: { select: { id: true, name: true } },
-      },
+      select: LIST_SELECT,
     });
     this.sessionUsers.clear();
     return user;
@@ -83,14 +84,7 @@ export class UsersService {
       .update({
         where: { id },
         data: input,
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          isActive: true,
-          createdAt: true,
-          role: { select: { id: true, name: true } },
-        },
+        select: LIST_SELECT,
       })
       .catch(() => {
         throw new NotFoundException('Usuario inexistente');
@@ -106,13 +100,41 @@ export class UsersService {
     return user;
   }
 
-  async changePassword(id: string, newPassword: string): Promise<void> {
-    const passwordHash = await argon2.hash(newPassword);
-    await this.prisma.user.update({ where: { id }, data: { passwordHash } });
-    // Revoke all refresh tokens to force re-login
-    await this.prisma.refreshToken.updateMany({
-      where: { userId: id, revokedAt: null },
-      data: { revokedAt: new Date() },
+  /**
+   * El admin le pone una contraseña temporal (F26·1, D31): al entrar con ella,
+   * la API solo le deja cambiarla. Cierra todas sus sesiones al instante (sube
+   * la versión de la sesión, que invalida sus tokens, y revoca los refresh) y
+   * borra los intentos fallidos y el bloqueo, que eran contra la anterior. Sin
+   * mails (D10): el admin se la pasa a la persona.
+   */
+  async setTemporaryPassword(id: string, password: string, actorId: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({ where: { id }, select: { email: true } });
+    if (!user) throw new NotFoundException('Usuario inexistente');
+    assertNewPassword(password, user.email);
+
+    const passwordHash = await argon2.hash(password);
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id },
+        data: {
+          passwordHash,
+          mustChangePassword: true,
+          sessionVersion: { increment: 1 },
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    this.sessionUsers.clear();
+    await this.audit.record({
+      actorId,
+      entity: 'User',
+      entityId: id,
+      action: 'set-temporary-password',
     });
   }
 }

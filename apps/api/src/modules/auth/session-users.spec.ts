@@ -7,6 +7,8 @@ const ANA: SessionUser = {
   name: 'Ana',
   role: 'operator',
   permissions: ['customer:read', 'quote:create'],
+  mustChangePassword: false,
+  sessionVersion: 0,
 };
 
 /** Una lectura que se resuelve cuando lo dice el test. */
