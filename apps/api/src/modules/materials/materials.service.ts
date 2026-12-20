@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Material, MaterialType, MaterialUnit, Prisma } from '@prisma/client';
+import { Material, MaterialType, MaterialUnit, Prisma, StockMovementType } from '@prisma/client';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
 
@@ -52,12 +52,24 @@ export interface MaterialInput {
   densityGCm3?: number | null;
   wastePct?: number;
   replenishmentMarkupPct?: number;
+  /** Solo al darlo de alta: queda como su primer movimiento (F27·3). */
   currentStock?: number;
   minStock?: number;
   lowStockAlert?: boolean;
   notes?: string | null;
   imageUrl?: string | null;
 }
+
+/**
+ * Lo que se cambia al editar un insumo: todo menos el stock, que cambia solo con
+ * un movimiento (F27·3).
+ */
+export type MaterialUpdate = Partial<Omit<MaterialInput, 'currentStock'>> & {
+  isActive?: boolean;
+};
+
+/** La nota del movimiento que deja el stock inicial de un insumo nuevo. */
+export const INITIAL_STOCK_NOTE = 'Stock inicial';
 
 /** Un insumo sin su costo, con sus variantes igual. */
 export type MaterialWithoutCost = Omit<
@@ -146,7 +158,12 @@ export class MaterialsService {
     return this.toDto(m);
   }
 
-  async create(input: MaterialInput): Promise<MaterialDto> {
+  /**
+   * Da de alta un insumo. El stock inicial, si viene, entra como su primer
+   * movimiento (un ajuste "Stock inicial" de quien lo crea), en la misma
+   * transacción: el stock de un insumo cambia solo con un movimiento (F27·3).
+   */
+  async create(input: MaterialInput, actorId: string): Promise<MaterialDto> {
     if (input.sku) {
       const exists = await this.prisma.material.findUnique({ where: { sku: input.sku } });
       if (exists) throw new ConflictException('SKU ya registrado');
@@ -177,33 +194,46 @@ export class MaterialsService {
       }
     }
 
-    const created = await this.prisma.material.create({
-      data: {
-        name: input.name,
-        sku: input.sku ?? null,
-        type: input.type,
-        unit: input.unit,
-        parentId: input.parentId ?? null,
-        brand: input.brand ?? null,
-        color: input.color ?? null,
-        colorHex: input.colorHex ?? null,
-        densityGCm3: input.densityGCm3 ?? null,
-        wastePct: input.wastePct ?? 5,
-        replenishmentMarkupPct: input.replenishmentMarkupPct ?? 15,
-        currentStock: input.currentStock ?? 0,
-        minStock: input.minStock ?? 0,
-        lowStockAlert: input.lowStockAlert ?? true,
-        notes: input.notes ?? null,
-        imageUrl: input.imageUrl ?? null,
-      },
+    const initialStock = input.currentStock ?? 0;
+    const created = await this.prisma.$transaction(async (tx) => {
+      const material = await tx.material.create({
+        data: {
+          name: input.name,
+          sku: input.sku ?? null,
+          type: input.type,
+          unit: input.unit,
+          parentId: input.parentId ?? null,
+          brand: input.brand ?? null,
+          color: input.color ?? null,
+          colorHex: input.colorHex ?? null,
+          densityGCm3: input.densityGCm3 ?? null,
+          wastePct: input.wastePct ?? 5,
+          replenishmentMarkupPct: input.replenishmentMarkupPct ?? 15,
+          currentStock: initialStock,
+          minStock: input.minStock ?? 0,
+          lowStockAlert: input.lowStockAlert ?? true,
+          notes: input.notes ?? null,
+          imageUrl: input.imageUrl ?? null,
+        },
+      });
+      if (initialStock !== 0) {
+        await tx.stockMovement.create({
+          data: {
+            materialId: material.id,
+            type: StockMovementType.ADJUSTMENT,
+            quantity: initialStock,
+            notes: INITIAL_STOCK_NOTE,
+            createdById: actorId,
+          },
+        });
+      }
+      return material;
     });
     return this.get(created.id);
   }
 
-  async update(
-    id: string,
-    input: Partial<MaterialInput> & { isActive?: boolean },
-  ): Promise<MaterialDto> {
+  /** Edita un insumo sin tocar su stock: el stock se cambia con `adjustStock` (F27·3). */
+  async update(id: string, input: MaterialUpdate): Promise<MaterialDto> {
     const existing = await this.prisma.material.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Insumo inexistente');
 
@@ -288,7 +318,11 @@ export class MaterialsService {
     });
   }
 
-  /** Manual stock adjustment that records a movement. Filament parents are not stockable. */
+  /**
+   * Ajuste manual del stock ("Ajustar stock"): suma o resta `delta` y deja el
+   * movimiento con la cantidad con su signo, negativa si resta (F27·3). El padre
+   * de un filamento con variantes no acumula stock.
+   */
   async adjustStock(
     id: string,
     actorId: string,
@@ -315,8 +349,8 @@ export class MaterialsService {
       this.prisma.stockMovement.create({
         data: {
           materialId: id,
-          type: 'ADJUSTMENT',
-          quantity: Math.abs(delta),
+          type: StockMovementType.ADJUSTMENT,
+          quantity: delta,
           notes,
           createdById: actorId,
         },

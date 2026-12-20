@@ -15,6 +15,19 @@ describe('toCsv', () => {
     expect(rows[3]).toBe("'@import,0.00");
   });
 
+  it('deja como número una cantidad negativa, sin tratarla de fórmula (F27·3)', () => {
+    const csv = toCsv([
+      { Tipo: 'ADJUSTMENT', Cantidad: '-3.000' },
+      { Tipo: 'OUT', Cantidad: '-6' },
+      { Tipo: 'ADJUSTMENT', Cantidad: '-3.000+cmd' },
+    ]);
+    expect(csv.split('\n').slice(1)).toEqual([
+      'ADJUSTMENT,-3.000',
+      'OUT,-6',
+      "ADJUSTMENT,'-3.000+cmd",
+    ]);
+  });
+
   it('no toca los valores normales', () => {
     const csv = toCsv([{ Cliente: 'Juan Pérez', Total: '1500.50' }]);
     expect(csv).toBe('Cliente,Total\nJuan Pérez,1500.50');

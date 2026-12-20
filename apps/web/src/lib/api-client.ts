@@ -8,7 +8,12 @@
  * detectaba que se separaran. Se re-exportan para no tocar los ~30 componentes
  * que los importan desde acá.
  */
-import { ApiError, apiErrorFromResponse, type ApiErrorCode } from '@tienda3d/shared';
+import {
+  ApiError,
+  apiErrorFromResponse,
+  PASSWORD_CHANGE_REQUIRED,
+  type ApiErrorCode,
+} from '@tienda3d/shared';
 
 export { ApiError };
 export type { ApiErrorCode };
@@ -75,11 +80,27 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   }
 
   if (!res.ok) {
-    throw await apiErrorFromResponse(res);
+    const error = await apiErrorFromResponse(res);
+    // Contraseña temporal (F26·1): la API no deja hacer otra cosa que cambiarla.
+    if (isPasswordChangeRequired(error) && typeof window !== 'undefined') {
+      window.location.replace('/cambiar-contrasena');
+      return new Promise<T>(() => {});
+    }
+    throw error;
   }
 
   if (res.status === 204) return undefined as T;
   const ct = res.headers.get('content-type') ?? '';
   if (ct.includes('application/json')) return (await res.json()) as T;
   return (await res.text()) as unknown as T;
+}
+
+/** El 403 de la API para quien tiene una contraseña temporal (F26·1). */
+function isPasswordChangeRequired(error: ApiError): boolean {
+  return (
+    error.status === 403 &&
+    typeof error.details === 'object' &&
+    error.details !== null &&
+    (error.details as { reason?: unknown }).reason === PASSWORD_CHANGE_REQUIRED
+  );
 }

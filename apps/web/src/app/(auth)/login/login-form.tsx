@@ -26,8 +26,12 @@ export function LoginForm() {
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
     try {
-      await api('/auth/login', { method: 'POST', body: values });
-      router.replace('/dashboard');
+      const { user } = await api<{ user: { mustChangePassword: boolean } }>('/auth/login', {
+        method: 'POST',
+        body: values,
+      });
+      // Con una contraseña temporal, directo a cambiarla (F26·1).
+      router.replace(user.mustChangePassword ? '/cambiar-contrasena' : '/dashboard');
       router.refresh();
     } catch (err) {
       if (err instanceof ApiError) setServerError(err.message);
@@ -54,9 +58,7 @@ export function LoginForm() {
               {...register('email')}
               aria-invalid={Boolean(errors.email)}
             />
-            {errors.email && (
-              <p className="text-xs text-destructive">{errors.email.message}</p>
-            )}
+            {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
           </div>
           <div className="space-y-2">
             <Label htmlFor="password">Contraseña</Label>

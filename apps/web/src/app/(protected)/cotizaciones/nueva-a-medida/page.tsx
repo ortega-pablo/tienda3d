@@ -96,7 +96,8 @@ export default async function NewRapidQuotePage({
           <div className="mt-3 space-y-2 rounded-md border border-primary/30 bg-primary/5 p-3 text-sm">
             <p>
               Cotizando la solicitud de personalización de <strong>{fromRequest.name}</strong>: al
-              guardarla queda vinculada y la solicitud pasa a cotizada.
+              guardarla queda vinculada, en borrador. Cuando la marcás enviada, la solicitud pasa a
+              cotizada y al cliente le llega por la tienda.
             </p>
             <blockquote className="whitespace-pre-wrap border-l-2 border-primary/40 pl-3 text-muted-foreground">
               {fromRequest.idea}

@@ -26,6 +26,6 @@ import { QuotesService } from './quotes.service';
   ],
   controllers: [QuotesController],
   providers: [QuotesService, PdfService, DocumentCodeService, QuoteExpiryService],
-  exports: [QuotesService],
+  exports: [QuotesService, PdfService],
 })
 export class QuotesModule {}

@@ -9,6 +9,7 @@ interface UserListItem {
   email: string;
   name: string;
   isActive: boolean;
+  mustChangePassword: boolean;
   role: { id: string; name: string };
   createdAt: string;
 }

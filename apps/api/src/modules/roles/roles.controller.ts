@@ -18,13 +18,20 @@ import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
 import { RolesService } from './roles.service';
 
+/** Sin los espacios de los costados: un nombre de puros espacios no vale (F26·4). */
+const nameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Poné un nombre para el rol')
+  .max(60, 'El nombre del rol tiene hasta 60 caracteres');
+
 const createSchema = z.object({
-  name: z.string().min(1).max(60),
+  name: nameSchema,
   description: z.string().max(240).optional(),
 });
 
 const updateSchema = z.object({
-  name: z.string().min(1).max(60).optional(),
+  name: nameSchema.optional(),
   description: z.string().max(240).nullable().optional(),
 });
 

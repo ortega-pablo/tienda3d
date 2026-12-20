@@ -14,6 +14,7 @@ const INTENTIONALLY_OPEN = new Set([
   'AuthController.refresh', // pública: rota el token con la cookie
   'AuthController.logout', // pública: no debe fallar si la sesión ya venció
   'AuthController.me', // sólo exige sesión (JwtAuthGuard), no un permiso
+  'AuthController.changeOwnPassword', // sólo exige sesión: cada usuario cambia la suya (F26·1, D31)
   'HealthController.health', // pública: la usa el healthcheck del contenedor
 ]);
 

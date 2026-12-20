@@ -29,6 +29,13 @@ model User {
   /// Mientras esté en el futuro, el login se rechaza aunque la clave sea correcta.
   lockedUntil         DateTime?
 
+  /// La contraseña es temporal: la puso un admin desde Usuarios. Hasta que el
+  /// usuario la cambie, la API solo le deja cambiarla (F26·1, D31).
+  mustChangePassword Boolean @default(false)
+  /// Sube con cada cambio de contraseña. Los tokens llevan la de cuando se
+  /// emitieron y uno con otra ya no vale: cambiarla cierra las otras sesiones.
+  sessionVersion     Int     @default(0)
+
   roleId    String
   role      Role     @relation(fields: [roleId], references: [id])
   createdAt DateTime @default(now())
@@ -1238,6 +1245,8 @@ model WebPriceHistory {
 /// Condiciones de venta de la tienda. Fila única (id = 1).
 model EcommerceSettings {
   id                       Int      @id @default(1)
+  /// Envío a domicilio (F28·1, D35): prendido y sin tarifa, es "a coordinar".
+  shippingEnabled          Boolean  @default(true)
   shippingFlatRate         Decimal? @db.Decimal(14, 2)
   freeShippingFrom         Decimal? @db.Decimal(14, 2)
   pickupEnabled            Boolean  @default(true)
