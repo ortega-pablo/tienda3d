@@ -124,6 +124,10 @@ const DEFAULT_GROUP_ID = 'g1';
 const isBlankPiece = (p: PieceDraft) =>
   Number(p.grams || '0') <= 0 && Number(p.printMinutes || '0') <= 0;
 
+/** Grupo con minutos de armado o de gestión: un trabajo de pura mano de obra se cotiza (F27·12). */
+const hasLaborMinutes = (g: GroupDraft) =>
+  Number(g.assemblyMinutes || '0') > 0 || Number(g.managementMinutes || '0') > 0;
+
 interface Preview {
   unitCost: number;
   unitPrice: number;
@@ -290,6 +294,8 @@ export function RapidQuoteForm({
   const [notes, setNotes] = useState(initialState?.notes ?? '');
 
   const isKeychain = mode === 'keychain';
+  // Solo a medida: el llavero necesita sus piezas (F24·1).
+  const hasLabor = (g: GroupDraft) => !isKeychain && hasLaborMinutes(g);
   // En modo keychain los insumos y adicionales se cargan POR UNIDAD (solo las
   // piezas de la tanda se dividen por batchSize al costear). El sufijo aclara
   // la semántica en los labels.
@@ -447,7 +453,8 @@ export function RapidQuoteForm({
    * Particiona el state del form en N items ADHOC, uno por grupo.
    *
    * Reglas:
-   * - Solo se incluyen grupos con contenido (al menos una pieza o un insumo).
+   * - Solo se incluyen grupos con contenido: al menos una pieza, un insumo
+   *   o, en la cotización a medida, minutos de armado o de gestión (F27·12).
    * - Las piezas / insumos cuyo `groupId` apunta a un grupo que ya no
    *   existe (porque el vendedor lo borró) caen en un "Grupo Adicional"
    *   final.
@@ -456,8 +463,8 @@ export function RapidQuoteForm({
    *   proyecto, no se facturará N veces.
    * - Un servicio se cotiza sin piezas (F27·1, D34): en la cotización a
    *   medida, una fila de pieza sin gramos ni minutos no se manda, y si
-   *   ningún grupo tiene piezas ni insumos pero hay diseño, el primer grupo
-   *   sale solo con el cargo de diseño.
+   *   ningún grupo tiene piezas, insumos ni mano de obra pero hay diseño, el
+   *   primer grupo sale solo con el cargo de diseño.
    * - En modo single-group (default), el comportamiento es idéntico a
    *   la implementación anterior: 1 item con `description` del form.
    * - En multi-group, cada item usa el `name` del grupo como descripción.
@@ -547,7 +554,7 @@ export function RapidQuoteForm({
     for (const g of groups) {
       const gPieces = piecesByGroup.get(g.id) ?? [];
       const gMaterials = materialsByGroup.get(g.id) ?? [];
-      if (gPieces.length === 0 && gMaterials.length === 0) continue;
+      if (gPieces.length === 0 && gMaterials.length === 0 && !hasLabor(g)) continue;
       const designForThis = designAssigned ? 0 : designTotal;
       designAssigned = true;
       items.push(
@@ -600,7 +607,7 @@ export function RapidQuoteForm({
         setPreview('error');
         if (isKeychain) setMatrix(null);
         toast.error(
-          'Cargá al menos una pieza, un insumo o tiempo de diseño para calcular el precio.',
+          'Cargá al menos una pieza, un insumo o tiempo de armado, gestión o diseño para calcular el precio.',
         );
         return;
       }
@@ -673,7 +680,9 @@ export function RapidQuoteForm({
     try {
       const items = buildItems();
       if (items.length === 0) {
-        toast.error('Necesitás al menos una pieza, un insumo o tiempo de diseño para cotizar.');
+        toast.error(
+          'Necesitás al menos una pieza, un insumo o tiempo de armado, gestión o diseño para cotizar.',
+        );
         setSaving(false);
         return;
       }
@@ -822,26 +831,29 @@ export function RapidQuoteForm({
   //  - Cada grupo debe tener un nombre no vacío.
   //  - Cada grupo debe tener una cantidad válida (entero positivo).
   //  - Al menos un grupo (incluyendo el grupo adicional) debe tener
-  //    contenido (pieza con filamento o insumo), o haber tiempo de diseño:
-  //    un servicio se cotiza sin piezas (F27·1, D34) y, si no hay nada más,
-  //    el diseño sale en el primer grupo.
+  //    contenido (pieza con filamento, insumo o minutos de armado o de
+  //    gestión), o haber tiempo de diseño: un servicio se cotiza sin piezas
+  //    (F27·1 y F27·12, D34) y, si no hay nada más, el diseño sale en el
+  //    primer grupo.
   const hasDesign = !isKeychain && Number(designMinutes || '0') > 0;
   const groupIds = new Set(groups.map((g) => g.id));
-  const groupHasContent = (gid: string) =>
-    pieces.some((p) => p.groupId === gid && p.filamentId && Number(p.grams || '0') > 0) ||
-    materials.some((m) => m.groupId === gid && m.materialId);
+  const groupHasContent = (g: GroupDraft) =>
+    pieces.some((p) => p.groupId === g.id && p.filamentId && Number(p.grams || '0') > 0) ||
+    materials.some((m) => m.groupId === g.id && m.materialId) ||
+    hasLabor(g);
   const orphanHasContent =
     pieces.some((p) => !groupIds.has(p.groupId) && p.filamentId && Number(p.grams || '0') > 0) ||
     materials.some((m) => !groupIds.has(m.groupId) && m.materialId);
   const groupIsComplete = (g: GroupDraft) =>
     g.name.trim().length > 0 && Number(g.quantity || '0') > 0;
   const groupsValid = hasMultipleGroups
-    ? groups.every((g) => !groupHasContent(g.id) || groupIsComplete(g)) && // los vacíos se filtran
-      (groups.some((g) => groupHasContent(g.id)) ||
+    ? groups.every((g) => !groupHasContent(g) || groupIsComplete(g)) && // los vacíos se filtran
+      (groups.some((g) => groupHasContent(g)) ||
         orphanHasContent ||
         (hasDesign && groupIsComplete(firstGroup)))
     : pieces.some((p) => p.filamentId && Number(p.grams || '0') > 0) ||
       materials.some((m) => m.materialId) ||
+      hasLabor(firstGroup) ||
       hasDesign;
 
   // Llavero personalizado (F24·1): el lote se arma en tandas completas y sueltos. Las
@@ -999,10 +1011,10 @@ export function RapidQuoteForm({
                 </CardTitle>
                 <CardDescription>
                   {hasMultipleGroups
-                    ? 'Cada grupo se cotiza como un item separado en la cotización. Un grupo puede no tener componentes impresos si tiene insumos.'
+                    ? 'Cada grupo se cotiza como un item separado en la cotización. Un grupo puede no tener componentes impresos si tiene insumos o minutos de armado o de gestión.'
                     : isKeychain
                       ? 'Una pieza con uno o varios componentes impresos.'
-                      : 'Una pieza con uno o varios componentes impresos. Para un servicio, como un diseño o una reparación, no hacen falta componentes: alcanza con insumos o tiempo de diseño.'}
+                      : 'Una pieza con uno o varios componentes impresos. Para un servicio, como un diseño, una reparación o un armado, no hacen falta componentes: alcanza con insumos, tiempo de diseño o solo minutos de armado o de gestión.'}
                 </CardDescription>
               </div>
               {!isKeychain && (
