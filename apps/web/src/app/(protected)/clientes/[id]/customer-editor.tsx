@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Pencil, Save, Trash2, X } from 'lucide-react';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
@@ -163,8 +164,14 @@ export function CustomerEditor({
     });
     if (!ok) return;
     try {
-      await api(`/customers/${customer.id}`, { method: 'DELETE' });
-      toast.success('Cliente eliminado.');
+      // Con cotizaciones la API lo desactiva en lugar de borrarlo, y lo dice (F27·4).
+      // En los dos casos se vuelve a la lista, donde uno desactivado dice "Inactivo".
+      const { outcome } = await api<RemovalResultDto>(`/customers/${customer.id}`, {
+        method: 'DELETE',
+      });
+      toast.success(
+        outcome === 'deleted' ? 'Cliente eliminado.' : 'Cliente desactivado: tiene cotizaciones.',
+      );
       router.replace('/clientes');
     } catch (err) {
       handleApiError(err);

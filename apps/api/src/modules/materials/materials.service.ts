@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Material, MaterialType, MaterialUnit, Prisma, StockMovementType } from '@prisma/client';
+import type { RemovalResultDto } from '@tienda3d/shared';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
 
@@ -281,7 +282,11 @@ export class MaterialsService {
     return this.get(id);
   }
 
-  async remove(id: string): Promise<void> {
+  /**
+   * Con historia (movimientos de stock, o en una receta si no es filamento) no
+   * se borra: queda inactivo, un filamento con sus colores, y lo dice (F27·4).
+   */
+  async remove(id: string): Promise<RemovalResultDto> {
     const material = await this.prisma.material.findUnique({
       where: { id },
       include: { children: { select: { id: true } } },
@@ -330,13 +335,14 @@ export class MaterialsService {
         where: { id: { in: ids } },
         data: { isActive: false },
       });
-      return;
+      return { outcome: 'deactivated' };
     }
 
     // Cascade FK handles children rows automatically.
     await this.prisma.material.delete({ where: { id } }).catch(() => {
       throw new NotFoundException('Insumo inexistente');
     });
+    return { outcome: 'deleted' };
   }
 
   /**

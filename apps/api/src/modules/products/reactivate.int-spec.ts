@@ -297,7 +297,7 @@ describe('[int] Reactivar productos, insumos y proveedores (F26·5)', () => {
   describe('insumos', () => {
     it('un color desactivado se reactiva y sus variantes vuelven a la tienda', async () => {
       await conHistoria(color.Blanco!);
-      await as(operator).delete(`/materials/${color.Blanco}`).expect(204);
+      await as(operator).delete(`/materials/${color.Blanco}`).expect(200);
       expect(await enLaTienda()).toEqual(['280 Negro', '390 Negro']);
       expect(await enLosSelectores()).not.toContain('PLA test · Blanco');
 
@@ -339,7 +339,7 @@ describe('[int] Reactivar productos, insumos y proveedores (F26·5)', () => {
         rojo = await colorDePetg('Rojo');
         await colorDePetg('Azul');
         // Con historia, borrar el filamento lo desactiva junto con sus colores.
-        await as(operator).delete(`/materials/${petg}`).expect(204);
+        await as(operator).delete(`/materials/${petg}`).expect(200);
         const res = await as(operator).get(`/materials/${petg}`).expect(200);
         expect(res.body).toMatchObject({
           isActive: false,
@@ -378,7 +378,7 @@ describe('[int] Reactivar productos, insumos y proveedores (F26·5)', () => {
 
     it('editar un filamento activo no reactiva sus colores inactivos', async () => {
       await conHistoria(color.Blanco!);
-      await as(operator).delete(`/materials/${color.Blanco}`).expect(204);
+      await as(operator).delete(`/materials/${color.Blanco}`).expect(200);
 
       await as(operator).patch(`/materials/${fx.filamentId}`, { isActive: true }).expect(200);
       await as(operator).patch(`/materials/${fx.filamentId}`, { notes: 'Rollo nuevo' }).expect(200);
@@ -388,7 +388,7 @@ describe('[int] Reactivar productos, insumos y proveedores (F26·5)', () => {
 
     it('un insumo con historia se reactiva y vuelve a los selectores, sin mostrar su costo', async () => {
       // La anilla está en la receta del producto: borrarla la desactiva.
-      await as(operator).delete(`/materials/${fx.materialId}`).expect(204);
+      await as(operator).delete(`/materials/${fx.materialId}`).expect(200);
       expect(await enLosSelectores()).not.toContain('Anilla test');
 
       await as(viewer).patch(`/materials/${fx.materialId}`, { isActive: true }).expect(403);
@@ -416,7 +416,7 @@ describe('[int] Reactivar productos, insumos y proveedores (F26·5)', () => {
           }>
         ).find((s) => s.id === id);
 
-      await as(operator).delete(`/suppliers/${id}`).expect(204);
+      await as(operator).delete(`/suppliers/${id}`).expect(200);
       expect(await listado()).toMatchObject({ isActive: false, materialCount: 2 });
 
       await as(viewer).patch(`/suppliers/${id}`, { isActive: true }).expect(403);
