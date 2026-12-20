@@ -29,6 +29,8 @@ import {
   webVariantUpdateSchema,
   type EcommercePaymentsInput,
   type EcommerceSettingsInput,
+  type OutboxDiscardResultDto,
+  type OutboxRetryResultDto,
   type SystemProductWebDto,
   type WebAttributesInput,
   type WebCategoryCreateInput,
@@ -340,5 +342,24 @@ export class WebCatalogController {
   @Get('outbox')
   outboxStatus() {
     return this.outbox.status();
+  }
+
+  /**
+   * "Reintentar" y "Descartar" de la alerta (F27·9). Piden `ecommerce:settings`,
+   * no `ecommerce:write`: los avisos son de toda la tienda (catálogo, pedidos,
+   * cotizaciones y ajustes), y descartarlos deja al sitio sin esos cambios.
+   */
+  @Permissions('ecommerce:settings')
+  @Post('outbox/retry')
+  @HttpCode(200)
+  retryOutbox(): Promise<OutboxRetryResultDto> {
+    return this.outbox.retryAbandoned();
+  }
+
+  @Permissions('ecommerce:settings')
+  @Post('outbox/discard')
+  @HttpCode(200)
+  discardOutbox(@CurrentUser() user: AccessPayload): Promise<OutboxDiscardResultDto> {
+    return this.outbox.discardAbandoned(user.sub);
   }
 }

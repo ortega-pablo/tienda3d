@@ -33,7 +33,8 @@ export function retryDelayMs(attempts: number): number {
 @Injectable()
 export class OutboxDispatcher {
   private readonly logger = new Logger(OutboxDispatcher.name);
-  private running = false;
+  /** El despacho en curso, si hay uno: nunca corren dos a la vez. */
+  private running: Promise<void> | null = null;
   /** Llegó un pedido de despacho mientras corría uno: se repite al terminar. */
   private again = false;
   private soonTimer: NodeJS.Timeout | null = null;
@@ -50,18 +51,32 @@ export class OutboxDispatcher {
       this.again = true;
       return;
     }
-    this.running = true;
+    this.running = this.run();
+    await this.running;
+  }
+
+  private async run(): Promise<void> {
     try {
       await this.dispatchDue();
     } catch (error) {
       this.logger.error({ err: error }, 'Falló el despacho de avisos al sitio');
     } finally {
-      this.running = false;
+      this.running = null;
       if (this.again) {
         this.again = false;
         void this.tick();
       }
     }
+  }
+
+  /**
+   * Despacha ya y espera a que termine: el "Reintentar" de la alerta del panel
+   * (F27·9). Si había un despacho en curso, espera a que termine y corre otro,
+   * porque ese pudo haber leído la cola antes de que se reencolara el aviso.
+   */
+  async flush(): Promise<void> {
+    while (this.running) await this.running;
+    await this.tick();
   }
 
   /**

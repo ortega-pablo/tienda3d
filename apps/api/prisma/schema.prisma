@@ -45,6 +45,7 @@ model User {
   stockMovements     StockMovement[]
   auditLogs          AuditLog[]
   webOrderEvents     WebOrderEvent[]
+  outboxDiscarded    OutboxEvent[]     @relation("OutboxEventDiscardedBy")
 
   @@map("users")
 }
@@ -1273,7 +1274,8 @@ model IntegrationClient {
 
 /// Avisos del sistema al sitio (plan F11·3): se escriben en la misma transacción
 /// que el cambio y un despachador los entrega firmados, con reintentos de 30 s a
-/// 1 h durante 48 h. Lo que no se entrega queda como alerta en el panel.
+/// 1 h durante 48 h. Lo que no se entrega queda como alerta en el panel, que lo
+/// reintenta o lo descarta (F27·9).
 model OutboxEvent {
   /// Va como X-TP-Event-Id: el sitio deduplica por él.
   id            String    @id @default(uuid())
@@ -1284,8 +1286,14 @@ model OutboxEvent {
   nextAttemptAt DateTime  @default(now())
   lastError     String?
   deliveredAt   DateTime?
-  /// Se dejó de reintentar (pasaron 48 h).
+  /// Se dejó de reintentar (pasaron 48 h). Reintentarlo desde el panel lo vuelve
+  /// a null (F27·9).
   failedAt      DateTime?
+  /// Abandonado y descartado desde el panel (F27·9): no se manda más ni cuenta en
+  /// la alerta, pero la fila queda, con quién lo descartó.
+  discardedAt   DateTime?
+  discardedById String?
+  discardedBy   User?     @relation("OutboxEventDiscardedBy", fields: [discardedById], references: [id], onDelete: SetNull)
   createdAt     DateTime  @default(now())
 
   @@index([deliveredAt, failedAt, nextAttemptAt])
