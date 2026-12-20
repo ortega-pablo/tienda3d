@@ -56,7 +56,14 @@ export interface CatalogPdfOptions {
    * desde el panel de admin.
    */
   showMargins?: boolean;
+  /**
+   * Lo que dice un producto sin precio. En el panel, que falta configurarlo;
+   * en el que se baja desde la tienda, "A cotizar" (F28·12, D46).
+   */
+  noPrice?: string;
 }
+
+const NO_PRICE = 'Sin precio configurado para este canal.';
 
 @Injectable()
 export class CustomerCatalogPdfService {
@@ -72,7 +79,7 @@ export class CustomerCatalogPdfService {
       const columns = showMargins ? COLUMNS_INTERNAL : COLUMNS_CLIENT;
 
       this.renderHeader(doc, catalog);
-      this.renderProducts(doc, catalog.products, columns, showMargins);
+      this.renderProducts(doc, catalog.products, columns, showMargins, options.noPrice ?? NO_PRICE);
       this.renderFooter(doc);
 
       doc.end();
@@ -109,6 +116,7 @@ export class CustomerCatalogPdfService {
     products: CatalogProduct[],
     columns: ColumnSet,
     showMargins: boolean,
+    noPrice: string,
   ): void {
     if (products.length === 0) {
       doc
@@ -134,7 +142,7 @@ export class CustomerCatalogPdfService {
       doc.moveDown(0.2);
 
       for (const product of list) {
-        this.renderProductCard(doc, product, columns, showMargins);
+        this.renderProductCard(doc, product, columns, showMargins, noPrice);
       }
     }
   }
@@ -144,6 +152,7 @@ export class CustomerCatalogPdfService {
     product: CatalogProduct,
     columns: ColumnSet,
     showMargins: boolean,
+    noPrice: string,
   ): void {
     const tiersCount = product.tiers.length > 0 ? product.tiers.length : 1;
     // Estimación de altura: título (14) + sku (10) + desc (14 si existe) +
@@ -182,7 +191,7 @@ export class CustomerCatalogPdfService {
       doc
         .fontSize(9)
         .fillColor('#94a3b8')
-        .text('Sin precio configurado para este canal.', PAGE_LEFT + CARD_PADDING, doc.y);
+        .text(noPrice, PAGE_LEFT + CARD_PADDING, doc.y);
     } else if (product.tiers.length === 0 && product.basePrice != null) {
       doc
         .fontSize(10)
