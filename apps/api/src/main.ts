@@ -22,7 +22,12 @@ async function bootstrap() {
   const isProd = process.env.NODE_ENV === 'production';
   assertSecrets(process.env, isProd);
 
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  // rawBody: el JSON también queda en bytes, para verificar la firma de las
+  // llamadas del sitio (F29·1, IntegrationAuthGuard).
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+    rawBody: true,
+  });
   app.useLogger(app.get(Logger));
 
   const config = app.get(ConfigService);

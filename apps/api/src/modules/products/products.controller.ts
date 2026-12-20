@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Param,
+  Patch,
   Post,
   Put,
   UseGuards,
@@ -80,6 +81,9 @@ const inputSchema = z
     message: 'El producto debe tener al menos una pieza impresa o un insumo',
     path: ['pieces'],
   });
+
+/** Reactivar (o archivar) un producto sin mandar su ficha entera (F26·5). */
+const activeSchema = z.object({ isActive: z.boolean() }).strict();
 
 const overridesSchema = z.object({
   filamentOverrides: z.record(z.string()).optional(),
@@ -164,6 +168,19 @@ export class ProductsController {
       { ...body, notes: canNotes ? (body.notes ?? null) : undefined },
       canNotes,
     );
+  }
+
+  // Archivar un producto saca sus variantes de la tienda y reactivarlo las
+  // devuelve: como al archivarlo, el recálculo avisa al sitio (`catalog.changed`).
+  @Permissions('product:write')
+  @AffectsPrices('Producto reactivado o archivado')
+  @Patch(':id')
+  setActive(
+    @Param('id') id: string,
+    @Body(ZodValidation(activeSchema)) body: z.infer<typeof activeSchema>,
+    @CurrentUser() user: AccessPayload,
+  ) {
+    return this.products.setActive(id, body.isActive, user.permissions.includes(NOTES_PERMISSION));
   }
 
   @Permissions('product:write')

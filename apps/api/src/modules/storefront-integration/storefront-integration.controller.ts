@@ -8,11 +8,8 @@ import {
   Post,
   Req,
   Res,
-  UploadedFile,
   UseGuards,
-  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
@@ -28,11 +25,10 @@ import {
   webOrderEventSchema,
   type WebOrderEventInput,
 } from './storefront-order-events.service';
+import { readQuoteRequestForm } from './quote-request-form';
 import {
-  QUOTE_ATTACHMENT,
   StorefrontQuoteRequestsService,
   webQuoteRequestSchema,
-  type ReceivedFile,
 } from './storefront-quote-requests.service';
 import {
   StorefrontOrdersService,
@@ -53,8 +49,9 @@ import {
 
 /**
  * API de integración del sitio (plan F11, §5.5). No usa la sesión de usuario
- * (`@Public` para el JWT): la protege su propio guard con la clave del sitio, y
- * solo se llega por la red interna (el panel y Caddy devuelven 404).
+ * (`@Public` para el JWT): la protege su propio guard con la clave y la firma
+ * del sitio (F29·1), y solo se llega por la red interna (el panel y Caddy
+ * devuelven 404).
  */
 @Public()
 @UseGuards(IntegrationAuthGuard)
@@ -174,17 +171,13 @@ export class StorefrontIntegrationController {
 
   /**
    * Una solicitud de personalización (F15·2), multipart: `data` (JSON) y el
-   * archivo opcional en `attachment`. Idempotente por `externalId`.
+   * archivo opcional en `attachment`. Idempotente por `externalId`. El multipart
+   * se lee del cuerpo crudo que verificó la firma (F29·1).
    */
   @IntegrationScopes('quote-requests:write')
   @Post('quote-requests')
-  @UseInterceptors(
-    FileInterceptor('attachment', { limits: { fileSize: QUOTE_ATTACHMENT.maxBytes, files: 1 } }),
-  )
-  receiveQuoteRequest(
-    @Body('data') data: string | undefined,
-    @UploadedFile() file: ReceivedFile | undefined,
-  ) {
+  async receiveQuoteRequest(@Req() req: Request & { rawBody?: Buffer }) {
+    const { data, file } = await readQuoteRequestForm(req.rawBody, req.headers['content-type']);
     let json: unknown;
     try {
       json = JSON.parse(data ?? '');
@@ -195,6 +188,6 @@ export class StorefrontIntegrationController {
     if (!parsed.success) {
       throw new BadRequestException({ message: 'Solicitud inválida', issues: parsed.error.issues });
     }
-    return this.quoteRequests.receive(parsed.data, file ?? null);
+    return this.quoteRequests.receive(parsed.data, file);
   }
 }

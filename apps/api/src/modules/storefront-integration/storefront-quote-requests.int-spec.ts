@@ -4,7 +4,6 @@ import { Test } from '@nestjs/testing';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import request from 'supertest';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import {
@@ -15,6 +14,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { StorageService } from '@/common/storage/storage.service';
 import { AppModule } from '@/app.module';
 import { truncateAll } from '../../../test/harness';
+import { integrationCall, multipart, type IntegrationCall } from '../../../test/integration-client';
 
 /**
  * F15·2: el sistema recibe las solicitudes de personalización del sitio, con
@@ -37,7 +37,7 @@ describe('[int] Solicitudes de personalización del sitio', () => {
       .overrideProvider(StorageService)
       .useValue(storage)
       .compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.init();
@@ -83,12 +83,17 @@ describe('[int] Solicitudes de personalización del sitio', () => {
     requestedAt: '2026-10-29T15:00:00Z',
   });
 
-  const send = (body: object, file?: { content: Buffer; name: string }, auth: string = key) => {
-    const req = request(app.getHttpServer())
-      .post('/integrations/storefront/v1/quote-requests')
-      .set('Authorization', `Bearer ${auth}`)
-      .field('data', JSON.stringify(body));
-    return file ? req.attach('attachment', file.content, file.name) : req;
+  const PATH = '/integrations/storefront/v1/quote-requests';
+  /** Manda la solicitud firmada, como el worker del sitio, y espera `status`. */
+  const send = async (
+    status: number,
+    body: object,
+    file?: { content: Buffer; name: string },
+    auth: string = key,
+    sign?: IntegrationCall['sign'],
+  ) => {
+    const form = await multipart({ data: JSON.stringify(body) }, file);
+    return integrationCall(app, 'POST', PATH, { key: auth, ...form, sign }).expect(status);
   };
   const stored = async () => {
     try {
@@ -100,7 +105,7 @@ describe('[int] Solicitudes de personalización del sitio', () => {
   const stl = { content: Buffer.from('solid soporte\nendsolid soporte\n'), name: 'soporte.stl' };
 
   it('la guarda vinculada al cliente, con el archivo en el volumen privado', async () => {
-    const res = await send(data(), stl).expect(201);
+    const res = await send(201, data(), stl);
     expect(res.body).toEqual({ id: expect.any(String), replayed: false });
 
     const saved = await prisma.webQuoteRequest.findUniqueOrThrow({
@@ -125,39 +130,74 @@ describe('[int] Solicitudes de personalización del sitio', () => {
   });
 
   it('una entrega repetida no la duplica ni guarda otro archivo', async () => {
-    const first = await send(data(), stl).expect(201);
-    const again = await send(data(), stl).expect(201);
+    const first = await send(201, data(), stl);
+    const again = await send(201, data(), stl);
     expect(again.body).toEqual({ id: first.body.id, replayed: true });
     expect(await prisma.webQuoteRequest.count()).toBe(1);
     expect(await stored()).toHaveLength(1);
   });
 
   it('un adjunto con otro formato no entra', async () => {
-    const res = await send(data(), { content: Buffer.from('MZ'), name: 'virus.exe' }).expect(422);
+    const res = await send(422, data(), { content: Buffer.from('MZ'), name: 'virus.exe' });
     expect(res.body.details).toMatchObject({ reason: 'INVALID_ATTACHMENT' });
     expect(await prisma.webQuoteRequest.count()).toBe(0);
     expect(await stored()).toHaveLength(0);
   });
 
   it('un adjunto de más de 20 MB no entra', async () => {
-    await send(data(), { content: Buffer.alloc(20 * 1024 * 1024 + 1), name: 'grande.stl' }).expect(
-      413,
-    );
+    await send(413, data(), { content: Buffer.alloc(20 * 1024 * 1024 + 1), name: 'grande.stl' });
     expect(await prisma.webQuoteRequest.count()).toBe(0);
     expect(await stored()).toHaveLength(0);
   });
 
+  it('el multipart va firmado: sin firma o con el archivo alterado, 401 y no entra (F29·1)', async () => {
+    await send(401, data(), stl, key, false);
+    const signed = await multipart({ data: JSON.stringify(data()) }, stl);
+    const altered = await multipart({ data: JSON.stringify(data()) }, stl);
+    // Mismo multipart con otro archivo: se firma el original y viaja el cambiado.
+    const tampered = Buffer.from(
+      altered.body.toString('latin1').replace('solid soporte', 'solid alterad'),
+      'latin1',
+    );
+    await integrationCall(app, 'POST', PATH, {
+      key,
+      body: tampered,
+      contentType: altered.contentType,
+      sign: { body: altered.body },
+    }).expect(401);
+    await integrationCall(app, 'POST', PATH, {
+      key,
+      ...signed,
+      sign: { timestamp: Math.floor(Date.now() / 1000) - 301 },
+    }).expect(401);
+    expect(await prisma.webQuoteRequest.count()).toBe(0);
+    expect(await stored()).toHaveLength(0);
+  });
+
+  it('un nombre de archivo con tildes llega tal cual, y otro campo de archivo no entra', async () => {
+    const res = await send(201, data(), { content: stl.content, name: 'diseño del año.stl' });
+    expect(
+      await prisma.webQuoteRequest.findUniqueOrThrow({ where: { id: res.body.id } }),
+    ).toMatchObject({ attachmentName: 'diseño del año.stl' });
+
+    const otro = await multipart(
+      { data: JSON.stringify(data('qr-9')) },
+      { field: 'otro', content: stl.content, name: 'soporte.stl' },
+    );
+    await integrationCall(app, 'POST', PATH, { key, ...otro }).expect(400);
+  });
+
   it('sin archivo también, y sin datos válidos no', async () => {
-    const res = await send(data('qr-2')).expect(201);
+    const res = await send(201, data('qr-2'));
     expect(
       await prisma.webQuoteRequest.findUniqueOrThrow({ where: { id: res.body.id } }),
     ).toMatchObject({ attachmentPath: null, attachmentName: null });
-    await send({ ...data('qr-3'), idea: 'corta' }).expect(400);
+    await send(400, { ...data('qr-3'), idea: 'corta' });
   });
 
   it('sin el alcance quote-requests:write, 403', async () => {
     const other = await newKey(['ping', 'orders:write']);
-    await send(data(), stl, other).expect(403);
+    await send(403, data(), stl, other);
     expect(await prisma.webQuoteRequest.count()).toBe(0);
   });
 });

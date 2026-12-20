@@ -2,7 +2,6 @@ import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { CustomerSource, CustomerType } from '@prisma/client';
-import request from 'supertest';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import {
@@ -12,6 +11,7 @@ import {
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
 import { truncateAll } from '../../../test/harness';
+import { integrationCall } from '../../../test/integration-client';
 
 /**
  * F13·8: cada cuenta del sitio aparece en Clientes del sistema; si el email ya
@@ -24,7 +24,7 @@ describe('[int] Clientes de la tienda online', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.init();
@@ -59,13 +59,12 @@ describe('[int] Clientes de la tienda online', () => {
     documentNumber: null,
   };
 
-  const post = (body: object, idempotencyKey?: string, apiKey = key) => {
-    const req = request(app.getHttpServer())
-      .post('/integrations/storefront/v1/customers')
-      .set('Authorization', `Bearer ${apiKey}`)
-      .send(body);
-    return idempotencyKey ? req.set('Idempotency-Key', idempotencyKey) : req;
-  };
+  const post = (body: object, idempotencyKey?: string, apiKey = key) =>
+    integrationCall(app, 'POST', '/integrations/storefront/v1/customers', {
+      key: apiKey,
+      body,
+      idempotencyKey,
+    });
 
   it('crea un cliente estándar de origen web, una sola vez por llamada', async () => {
     const first = await post(ana, 'k1').expect(201);

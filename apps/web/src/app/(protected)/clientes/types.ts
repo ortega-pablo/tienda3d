@@ -1,4 +1,7 @@
-export type CustomerType = 'STANDARD' | 'WHOLESALE' | 'CONSIGNMENT' | 'SPECIAL';
+import type { CustomerTypeKey } from '@tienda3d/shared';
+
+/** Los tipos de cliente, de `@tienda3d/shared` (el selector "Tipo" usa `CUSTOMER_TYPES`). */
+export type CustomerType = CustomerTypeKey;
 
 export type CustomerSource = 'SYSTEM' | 'WEB';
 
@@ -48,7 +51,9 @@ export interface CustomerProductOverrideDto {
   notes: string | null;
 }
 
+/** La ficha de un cliente (`GET /customers/:id`): suma las notas, que el listado no trae. */
 export interface CustomerWithRelations extends CustomerLite {
+  notes: string | null;
   categoryCommitments: CategoryCommitmentDto[];
   productOverrides: CustomerProductOverrideDto[];
 }
@@ -110,7 +115,8 @@ export const TYPE_LABEL: Record<CustomerType, string> = {
 };
 
 export const TYPE_DESCRIPTION: Record<CustomerType, string> = {
-  STANDARD: 'Compra puntual (no se persiste en el sistema).',
+  STANDARD:
+    'Puede comprar todo el catálogo, sin piso ni productos asignados. Así llegan los que se registran en la tienda.',
   WHOLESALE: 'Compras recurrentes con piso de tier por categoría asociada.',
   CONSIGNMENT: 'Revende los productos. Sin comisión de canal ni marketing.',
   SPECIAL: 'Trato caso a caso con productos puntuales asignados.',

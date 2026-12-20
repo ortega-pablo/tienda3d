@@ -77,6 +77,7 @@ export function pricesWithoutMargins(prices: ProductPricesResponse): ProductPric
         maxQty: t.maxQty,
         line: lineWithoutMargins(t.line),
       })),
+      warnings: c.warnings,
     })),
   };
 }

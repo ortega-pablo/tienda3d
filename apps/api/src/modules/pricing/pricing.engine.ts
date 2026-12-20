@@ -22,6 +22,16 @@ import type {
  * cada uno ya recompone su stock vía replenishmentMarkupPct.
  */
 
+/**
+ * El aviso de una categoría sin markup para un canal (F27·11): sin escala que
+ * cubra la cantidad ni markup base, propio ni heredado, el precio sale sin
+ * ganancia. No dice ningún monto ni markup, así que lo ve también quien no
+ * tiene "Ver costos y márgenes" (F25·8).
+ */
+export function categoryWithoutMarkupWarning(categoryName: string, channelName: string): string {
+  return `La categoría ${categoryName} no tiene markup para el canal ${channelName}: el precio sale sin ganancia. Cargalo en Catálogo → Categorías.`;
+}
+
 interface TaxComputed {
   /** Sum of regime + retentions (the deduction baked into the denominator). */
   burdenPct: number;
@@ -41,6 +51,16 @@ export class PricingEngine {
   ): PriceLine {
     const warnings: string[] = [];
 
+    // Sin markup en la categoría, el precio sale sin ganancia: se avisa salvo
+    // que una escala o el markup propio del cliente pongan uno (F27·11).
+    if (
+      product.categoryWithoutMarkup != null &&
+      tier.markupPct == null &&
+      customer.customMarkupPct == null
+    ) {
+      warnings.push(categoryWithoutMarkupWarning(product.categoryWithoutMarkup, channel.name));
+    }
+
     // Resolve commission según el canal, con override del cliente al final.
     const commissionResult = this.resolveCommission(channel, product, tier, globals, customer);
     if (commissionResult.missing) {
@@ -58,17 +78,14 @@ export class PricingEngine {
 
     const markupPct = this.resolveMarkup(product, tier, customer);
     const profit = cost.fabricationPrice * (markupPct / 100);
-    const preCommission =
-      cost.fabricationPrice + profit + cost.otherMaterialsWithReplenishment;
+    const preCommission = cost.fabricationPrice + profit + cost.otherMaterialsWithReplenishment;
 
     const tax = this.computeTaxes(channel, globals, customer);
     const commissionFraction = commissionResult.value / 100;
     const denominator = 1 - commissionFraction - tax.burdenPct / 100;
 
     if (denominator <= 0) {
-      warnings.push(
-        `Denominador no positivo en ${channel.name}: comisión + impuestos ≥ 100%.`,
-      );
+      warnings.push(`Denominador no positivo en ${channel.name}: comisión + impuestos ≥ 100%.`);
       return zeroLine({
         markupPct,
         commissionPct: commissionResult.value,
