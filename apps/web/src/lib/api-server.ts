@@ -1,6 +1,11 @@
 import 'server-only';
 import { cookies, headers as requestHeaders } from 'next/headers';
-import { ApiError, apiErrorFromResponse, type ApiErrorCode } from '@tienda3d/shared';
+import {
+  ApiError,
+  apiErrorFromResponse,
+  clientIpFromForwardedFor,
+  type ApiErrorCode,
+} from '@tienda3d/shared';
 
 /** `ApiError` y los códigos vienen de `@tienda3d/shared` — ver api-client.ts. */
 export { ApiError };
@@ -27,8 +32,12 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
         .join('; ')
     : '';
 
-  // Si el request que se está renderizando trae un id, viaja a la API.
-  const incomingId = (await requestHeaders()).get('x-request-id');
+  // Si el request que se está renderizando trae un id, viaja a la API. La IP de
+  // quien navega también, para que el límite por IP de la API sea de cada
+  // persona y no del contenedor del panel (F27·10, ver app/api/[...path]/route.ts).
+  const incoming = await requestHeaders();
+  const incomingId = incoming.get('x-request-id');
+  const clientIp = clientIpFromForwardedFor(incoming.get('x-forwarded-for'));
 
   const res = await fetch(`${API_BASE}/api${path}`, {
     ...rest,
@@ -36,6 +45,7 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
       'content-type': 'application/json',
       ...(cookieHeader ? { cookie: cookieHeader } : {}),
       ...(incomingId ? { 'x-request-id': incomingId } : {}),
+      ...(clientIp ? { 'x-forwarded-for': clientIp } : {}),
       ...(headers ?? {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,

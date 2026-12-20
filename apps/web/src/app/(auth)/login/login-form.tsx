@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { loginSchema, type LoginInput } from '@tienda3d/shared';
 import { api, ApiError } from '@/lib/api-client';
+import { handleApiError } from '@/lib/handle-error';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -34,8 +35,12 @@ export function LoginForm() {
       router.replace(user.mustChangePassword ? '/cambiar-contrasena' : '/dashboard');
       router.refresh();
     } catch (err) {
-      if (err instanceof ApiError) setServerError(err.message);
-      else setServerError('No se pudo iniciar sesión');
+      // El mensaje de la API en castellano (F27·10): el de cada campo si no
+      // pasó la validación, "Demasiados intentos…" del límite por IP, o el del
+      // código si la respuesta no trajo uno (antes salía "API 500"). Si el
+      // navegador no llegó al panel, `fetch` falla con un mensaje en inglés.
+      if (err instanceof ApiError) setServerError(handleApiError(err, { toast: false }));
+      else setServerError('No se pudo conectar con el sistema. Revisá tu conexión.');
     }
   });
 

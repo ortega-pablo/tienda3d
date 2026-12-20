@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { clientIpFromForwardedFor } from '@tienda3d/shared';
 
 const ACCESS_COOKIE = 'plastik_access';
 const REFRESH_COOKIE = 'plastik_refresh';
@@ -77,9 +78,15 @@ export async function proxy(req: NextRequest) {
 
   if (accessExpiredOrNear && refresh) {
     try {
+      // El límite de renovaciones por minuto cuenta a cada persona, no al
+      // panel (F27·10, ver app/api/[...path]/route.ts).
+      const clientIp = clientIpFromForwardedFor(req.headers.get('x-forwarded-for'));
       const apiRes = await fetch(`${API_INTERNAL_URL}/api/auth/refresh`, {
         method: 'POST',
-        headers: { cookie: `${REFRESH_COOKIE}=${refresh}` },
+        headers: {
+          cookie: `${REFRESH_COOKIE}=${refresh}`,
+          ...(clientIp ? { 'x-forwarded-for': clientIp } : {}),
+        },
       });
       if (apiRes.ok) {
         const setCookies = apiRes.headers.getSetCookie();

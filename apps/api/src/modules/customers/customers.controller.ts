@@ -38,7 +38,7 @@ import {
   CustomersService,
   CustomersWriteService,
   customerWithoutMargins,
-  type CustomerWithRelations,
+  type CustomerDetail,
 } from './customers.service';
 import { queryBoolean } from '@/common/utils/query-boolean';
 
@@ -88,10 +88,11 @@ const canNoInvoice = (user: AccessPayload) => user.permissions.includes(NO_INVOI
 const canSeeMargins = (user: AccessPayload) => user.permissions.includes(MARGINS_PERMISSION);
 
 /**
- * La ficha de un cliente, con el markup propio de sus productos (cliente
- * especial) solo para quien tiene "Ver costos y márgenes" (F25·8).
+ * La ficha de un cliente, con sus notas (F27·5) y con el markup propio de sus
+ * productos (cliente especial) solo para quien tiene "Ver costos y márgenes"
+ * (F25·8).
  */
-const forUser = (customer: CustomerWithRelations, user: AccessPayload) =>
+const forUser = (customer: CustomerDetail, user: AccessPayload) =>
   canSeeMargins(user) ? customer : customerWithoutMargins(customer);
 
 /** Si quien pide puede abrir o cerrar el catálogo de un cliente en la tienda (F25·4, D28). */
@@ -121,7 +122,7 @@ export class CustomersController {
   @Permissions('customer:read')
   @Get(':id')
   async get(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
-    return forUser(await this.customers.getWithRelations(id), user);
+    return forUser(await this.customers.getDetail(id), user);
   }
 
   @Permissions('customer:read')
@@ -216,7 +217,7 @@ export class CustomersController {
     @CurrentUser() user: AccessPayload,
   ) {
     const { id } = await this.write.create(body, canStoreCatalog(user));
-    return forUser(await this.customers.getWithRelations(id), user);
+    return forUser(await this.customers.getDetail(id), user);
   }
 
   @Permissions('customer:write')
@@ -227,7 +228,7 @@ export class CustomersController {
     @CurrentUser() user: AccessPayload,
   ) {
     await this.write.update(id, body, canStoreCatalog(user));
-    return forUser(await this.customers.getWithRelations(id), user);
+    return forUser(await this.customers.getDetail(id), user);
   }
 
   // 200 con lo que pasó: con cotizaciones queda inactivo (F27·4).
@@ -247,7 +248,7 @@ export class CustomersController {
     @CurrentUser() user: AccessPayload,
   ) {
     await this.write.upsertCommitment(id, body);
-    return forUser(await this.customers.getWithRelations(id), user);
+    return forUser(await this.customers.getDetail(id), user);
   }
 
   @Permissions('customer:write')
@@ -269,7 +270,7 @@ export class CustomersController {
     @CurrentUser() user: AccessPayload,
   ) {
     await this.write.toggleSuspension(id, commitmentId, body.suspend);
-    return forUser(await this.customers.getWithRelations(id), user);
+    return forUser(await this.customers.getDetail(id), user);
   }
 
   // ---------- Escritura: productos asignados (SPECIAL) ----------
@@ -286,7 +287,7 @@ export class CustomersController {
   ) {
     assertCanChangeMargins(body, ['customMarkupPct'], canSeeMargins(user));
     await this.write.upsertProduct(id, body);
-    return forUser(await this.customers.getWithRelations(id), user);
+    return forUser(await this.customers.getDetail(id), user);
   }
 
   @Permissions('customer:write')

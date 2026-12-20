@@ -13,8 +13,12 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
-import { changeOwnPasswordSchema, type ChangeOwnPasswordInput } from '@tienda3d/shared';
-import { z } from 'zod';
+import {
+  changeOwnPasswordSchema,
+  loginSchema,
+  type ChangeOwnPasswordInput,
+  type LoginInput,
+} from '@tienda3d/shared';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { Public } from '@/common/decorators/public.decorator';
 import { AllowWithTemporaryPassword } from '@/common/decorators/temporary-password.decorator';
@@ -22,11 +26,6 @@ import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { AuthService, type AuthenticatedUser, type AccessPayload } from './auth.service';
 import { REFRESH_COOKIE, clearAuthCookies, setAuthCookies } from './auth.cookies';
-
-const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
-});
 
 @Controller('auth')
 export class AuthController {
@@ -39,12 +38,16 @@ export class AuthController {
     return this.config.get<string>('NODE_ENV') === 'production';
   }
 
+  /**
+   * Valida con el mismo esquema que el formulario del panel, con los mensajes
+   * en castellano (F27·10). El límite de 10 por minuto es por IP de quien entra.
+   */
   @Public()
   @Throttle({ auth: { limit: 10, ttl: 60_000 } })
   @Post('login')
   @HttpCode(200)
   async login(
-    @Body(ZodValidation(loginSchema)) body: z.infer<typeof loginSchema>,
+    @Body(ZodValidation(loginSchema)) body: LoginInput,
     @Res({ passthrough: true }) res: Response,
   ): Promise<{ user: AuthenticatedUser }> {
     const result = await this.auth.login(body.email, body.password);

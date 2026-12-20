@@ -1,8 +1,12 @@
 import { z } from 'zod';
 
+/**
+ * El login, en el panel y en la API (F27·10): los mismos mensajes en los dos,
+ * en castellano. Antes cada uno tenía su copia, con los de zod en inglés.
+ */
 export const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
+  email: z.string().email('Escribí un email válido'),
+  password: z.string().min(6, 'La contraseña tiene al menos 6 caracteres'),
 });
 
 export const tokenPairSchema = z.object({

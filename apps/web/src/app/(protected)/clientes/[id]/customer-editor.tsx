@@ -5,6 +5,12 @@ import { useRouter } from 'next/navigation';
 import { Pencil, Save, Trash2, X } from 'lucide-react';
 import type { RemovalResultDto } from '@tienda3d/shared';
 import { toast } from 'sonner';
+import {
+  CUSTOMER_TYPES,
+  customerFormValues,
+  customerSaveBody,
+  type CustomerFormValues,
+} from '@tienda3d/shared';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
 import { Button } from '@/components/ui/button';
@@ -13,6 +19,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { Textarea } from '@/components/ui/textarea';
 import { useConfirm } from '@/components/confirm-provider';
 import { useEditMode } from '@/hooks/use-edit-mode';
 import { useHasPermission } from '@/components/user-provider';
@@ -22,56 +29,6 @@ import {
   type CustomerType,
   type CustomerWithRelations,
 } from '../types';
-
-interface FormState {
-  name: string;
-  type: CustomerType;
-  email: string;
-  phone: string;
-  taxId: string;
-  notes: string;
-  isActive: boolean;
-  hasPortalAccess: boolean;
-  skipChannelCommission: boolean;
-  skipMarketing: boolean;
-  skipRegime: boolean;
-  skipReinvestment: boolean;
-}
-
-const TYPE_OPTIONS: CustomerType[] = ['WHOLESALE', 'CONSIGNMENT', 'SPECIAL'];
-
-function fromCustomer(c: CustomerWithRelations | null): FormState {
-  if (c) {
-    return {
-      name: c.name,
-      type: c.type,
-      email: c.email ?? '',
-      phone: c.phone ?? '',
-      taxId: c.taxId ?? '',
-      notes: '',
-      isActive: c.isActive,
-      hasPortalAccess: c.hasPortalAccess,
-      skipChannelCommission: c.skipChannelCommission,
-      skipMarketing: c.skipMarketing,
-      skipRegime: c.skipRegime,
-      skipReinvestment: c.skipReinvestment,
-    };
-  }
-  return {
-    name: '',
-    type: 'WHOLESALE',
-    email: '',
-    phone: '',
-    taxId: '',
-    notes: '',
-    isActive: true,
-    hasPortalAccess: false,
-    skipChannelCommission: false,
-    skipMarketing: false,
-    skipRegime: false,
-    skipReinvestment: false,
-  };
-}
 
 /**
  * Defaults sugeridos al cambiar el preset desde el form. Espejo de
@@ -108,8 +65,8 @@ export function CustomerEditor({
   const canStoreCatalog = can('customer:portal:manage');
   const router = useRouter();
   const confirm = useConfirm();
-  const initial = useMemo(() => fromCustomer(customer ?? null), [customer]);
-  const [form, setForm] = useState<FormState>(initial);
+  const initial = useMemo(() => customerFormValues(customer ?? null), [customer]);
+  const [form, setForm] = useState<CustomerFormValues>(initial);
   const editMode = useEditMode(mode === 'create');
   const readOnly = !editMode.editing || !canWrite;
 
@@ -125,20 +82,9 @@ export function CustomerEditor({
   const handleSave = async () => {
     await editMode.save(
       async () => {
-        const body = {
-          name: form.name.trim(),
-          type: form.type,
-          email: form.email.trim() || null,
-          phone: form.phone.trim() || null,
-          taxId: form.taxId.trim() || null,
-          notes: form.notes.trim() || null,
-          isActive: form.isActive,
-          ...(canStoreCatalog ? { hasPortalAccess: form.hasPortalAccess } : {}),
-          skipChannelCommission: form.skipChannelCommission,
-          skipMarketing: form.skipMarketing,
-          skipRegime: form.skipRegime,
-          skipReinvestment: form.skipReinvestment,
-        };
+        // Solo lo que muestra la ficha, notas incluidas (F27·5), y la casilla
+        // del catálogo solo con su permiso (F25·4).
+        const body = customerSaveBody(form, { canStoreCatalog });
         const result =
           mode === 'create'
             ? await api<{ id: string }>('/customers', { method: 'POST', body })
@@ -231,7 +177,7 @@ export function CustomerEditor({
                 onChange={(e) => onTypeChange(e.target.value as CustomerType)}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
               >
-                {TYPE_OPTIONS.map((t) => (
+                {CUSTOMER_TYPES.map((t) => (
                   <option key={t} value={t}>
                     {TYPE_LABEL[t]}
                   </option>
@@ -258,6 +204,16 @@ export function CustomerEditor({
                 placeholder="20-12345678-9"
               />
             </Field>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="cliente-notas">Notas</Label>
+              <Textarea
+                id="cliente-notas"
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                maxLength={2000}
+                rows={3}
+              />
+            </div>
           </div>
 
           <div className="grid gap-3 rounded-md border bg-muted/20 p-4 sm:grid-cols-2">
