@@ -349,6 +349,20 @@ export class ProductsService {
     return this.get(id, includeNotes);
   }
 
+  /**
+   * Reactiva (o archiva) un producto sin tocar su ficha (F26·5). Es el camino
+   * inverso de `remove`, que a uno con historia solo lo archiva: su publicación
+   * en la tienda sigue como estaba y sus variantes vuelven solas, porque las
+   * vistas del sitio miran si el producto está activo. El aviso al sitio lo
+   * manda el recálculo de precios (`@AffectsPrices` en el controller).
+   */
+  async setActive(id: string, isActive: boolean, includeNotes = false): Promise<ProductDto> {
+    const exists = await this.prisma.product.findUnique({ where: { id }, select: { id: true } });
+    if (!exists) throw new NotFoundException('Producto inexistente');
+    await this.prisma.product.update({ where: { id }, data: { isActive } });
+    return this.get(id, includeNotes);
+  }
+
   async remove(id: string): Promise<void> {
     const usedInQuotes = await this.prisma.quoteItem.count({ where: { productId: id } });
     const usedInProduction = await this.prisma.productionOrder.count({
