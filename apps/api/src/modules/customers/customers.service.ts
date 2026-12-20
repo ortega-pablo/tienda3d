@@ -68,17 +68,31 @@ export interface CustomerWithRelations extends CustomerLite {
   productOverrides: CustomerProductOverrideDto[];
 }
 
-/** Un cliente con sus productos asignados sin el markup propio de cada uno. */
-export interface CustomerWithoutMargins extends Omit<CustomerWithRelations, 'productOverrides'> {
-  productOverrides: Array<Omit<CustomerProductOverrideDto, 'customMarkupPct'>>;
+/**
+ * La ficha de un cliente, la que devuelven las rutas de Clientes: suma las notas
+ * (F27·5), que la ficha muestra y edita. No van en `CustomerWithRelations`
+ * porque ese se copia entero en la foto del cliente de cada cotización.
+ */
+export interface CustomerDetail extends CustomerWithRelations {
+  notes: string | null;
 }
+
+/** Un cliente con sus productos asignados sin el markup propio de cada uno. */
+export type CustomerWithoutMargins<T extends CustomerWithRelations = CustomerWithRelations> = Omit<
+  T,
+  'productOverrides'
+> & {
+  productOverrides: Array<Omit<CustomerProductOverrideDto, 'customMarkupPct'>>;
+};
 
 /**
  * Un cliente sin el markup propio de sus productos (cliente especial), para
  * quien no tiene "Ver costos y márgenes" (F25·8, D26): ve qué productos tiene
  * asignados y sus notas.
  */
-export function customerWithoutMargins(customer: CustomerWithRelations): CustomerWithoutMargins {
+export function customerWithoutMargins<T extends CustomerWithRelations>(
+  customer: T,
+): CustomerWithoutMargins<T> {
   return {
     ...customer,
     productOverrides: customer.productOverrides.map(
@@ -180,7 +194,18 @@ export class CustomersService {
     return rows.map((c) => ({ ...this.toLite(c), webOrderCount: c._count.webOrders }));
   }
 
+  /**
+   * El cliente con lo que usa el motor de precios: sus categorías y sus
+   * productos asignados, sin las notas. Es lo que se copia en la foto del
+   * cliente de una cotización.
+   */
   async getWithRelations(id: string): Promise<CustomerWithRelations> {
+    const { notes: _notes, ...customer } = await this.getDetail(id);
+    return customer;
+  }
+
+  /** La ficha de un cliente: lo de `getWithRelations` más sus notas (F27·5). */
+  async getDetail(id: string): Promise<CustomerDetail> {
     const c = await this.prisma.customer.findUnique({
       where: { id },
       include: {
@@ -197,6 +222,7 @@ export class CustomersService {
 
     return {
       ...this.toLite(c),
+      notes: c.notes,
       categoryCommitments: c.categoryCommitments.map((cc) => ({
         id: cc.id,
         customerId: cc.customerId,
