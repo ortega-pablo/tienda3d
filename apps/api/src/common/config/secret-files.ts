@@ -20,6 +20,8 @@ export const SECRET_VARIABLES = [
   'WHATSAPP_TOKEN',
   // Firma de los avisos al sitio (F11·3).
   'EVENTS_SECRET_T3D_TO_SF',
+  // Verifica la firma de las llamadas del sitio a la API de integración (F29·1).
+  'EVENTS_SECRET_SF_TO_T3D',
 ] as const;
 
 /** Valor de un secreto: el contenido de `NOMBRE_FILE` si está definido, si no `NOMBRE`. */

@@ -18,6 +18,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
 import { CustomerPricingService } from '@/modules/customers/customer-pricing.service';
 import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { integrationCall } from '../../../test/integration-client';
 
 /**
  * F21·3: el pedido de un cliente B2B entra al panel como cotización enviada, con
@@ -36,7 +37,7 @@ describe('[int] Pedidos B2B de la tienda', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.init();
@@ -107,10 +108,10 @@ describe('[int] Pedidos B2B de la tienda', () => {
     ...over,
   });
   const post = (payload: object, auth = key) =>
-    request(app.getHttpServer())
-      .post('/integrations/storefront/v1/b2b-orders')
-      .set('Authorization', `Bearer ${auth}`)
-      .send(payload);
+    integrationCall(app, 'POST', '/integrations/storefront/v1/b2b-orders', {
+      key: auth,
+      body: payload,
+    });
 
   it('entra como cotización enviada, con factura y con los colores', async () => {
     const res = await post(body()).expect(201);
