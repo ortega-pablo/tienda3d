@@ -8,6 +8,7 @@ import {
   type CatalogPriceOptions,
   type CatalogProduct,
 } from '@/modules/customers/customer-catalog.service';
+import { hasWholesaleTerms } from '@/modules/customers/customers.service';
 
 /** Los que tienen trato propio (D18). */
 const B2B_TYPES: CustomerType[] = [
@@ -60,7 +61,10 @@ export interface B2bCatalog {
   channelName: string | null;
   generatedAt: string;
   products: B2bCatalogProduct[];
-  /** Compromisos del mes (mayoristas). */
+  /**
+   * Compromisos del mes, solo de un mayorista: los de un cliente que dejó de
+   * serlo no valen y la tienda no lo muestra suspendido (F27·6).
+   */
   commitments: B2bCommitment[];
 }
 
@@ -104,7 +108,7 @@ export class StorefrontB2bCatalogService {
     const [images, pieces, commitments] = await Promise.all([
       this.images(ids),
       this.pieces(ids),
-      this.commitments(customer.id, now),
+      hasWholesaleTerms(customer.type) ? this.commitments(customer.id, now) : [],
     ]);
     return {
       customerName: data.customerName,
@@ -142,7 +146,7 @@ export class StorefrontB2bCatalogService {
   private find(externalId: string) {
     return this.prisma.customer.findFirst({
       where: { externalId, isActive: true, hasPortalAccess: true, type: { in: B2B_TYPES } },
-      select: { id: true },
+      select: { id: true, type: true },
     });
   }
 
