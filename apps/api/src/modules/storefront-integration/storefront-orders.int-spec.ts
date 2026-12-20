@@ -3,7 +3,6 @@ import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { MaterialType, MaterialUnit, WebAvailability } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import {
@@ -17,6 +16,7 @@ import { WebProductsService } from '@/modules/web-catalog/web-products.service';
 import { WebPublicationService } from '@/modules/web-catalog/web-publication.service';
 import { WebVariantsService } from '@/modules/web-catalog/web-variants.service';
 import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { integrationCall } from '../../../test/integration-client';
 
 /**
  * F14·3: un pedido del sitio se registra solo si el precio y el stock siguen
@@ -33,7 +33,7 @@ describe('[int] Pedidos de la tienda online', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.init();
@@ -148,10 +148,7 @@ describe('[int] Pedidos de la tienda online', () => {
   });
 
   const post = (body: object) =>
-    request(app.getHttpServer())
-      .post('/integrations/storefront/v1/orders')
-      .set('Authorization', `Bearer ${key}`)
-      .send(body);
+    integrationCall(app, 'POST', '/integrations/storefront/v1/orders', { key, body });
 
   const setStock = (id: string, stockQuantity: number) =>
     prisma.webVariant.update({
@@ -261,11 +258,11 @@ describe('[int] Pedidos de la tienda online', () => {
 
   describe('avisos del sitio sobre el pedido (F14·6)', () => {
     const event = (externalId: string, body: object, idem: string = randomUUID()) =>
-      request(app.getHttpServer())
-        .post(`/integrations/storefront/v1/orders/${externalId}/events`)
-        .set('Authorization', `Bearer ${key}`)
-        .set('Idempotency-Key', idem)
-        .send(body);
+      integrationCall(app, 'POST', `/integrations/storefront/v1/orders/${externalId}/events`, {
+        key,
+        body,
+        idempotencyKey: idem,
+      });
     const approved = (changedAt: string) => ({
       type: 'payment_updated',
       paymentStatus: 'APPROVED',
@@ -334,11 +331,15 @@ describe('[int] Pedidos de la tienda online', () => {
     it('un pedido que el sistema no tiene se confirma igual, y sin Idempotency-Key no', async () => {
       const res = await event(randomUUID(), approved('2026-10-29T15:05:00Z')).expect(201);
       expect(res.body).toEqual({ applied: false, ignored: 'UNKNOWN_ORDER', replayed: false });
-      await request(app.getHttpServer())
-        .post(`/integrations/storefront/v1/orders/${randomUUID()}/events`)
-        .set('Authorization', `Bearer ${key}`)
-        .send(approved('2026-10-29T15:05:00Z'))
-        .expect(400);
+      await integrationCall(
+        app,
+        'POST',
+        `/integrations/storefront/v1/orders/${randomUUID()}/events`,
+        {
+          key,
+          body: approved('2026-10-29T15:05:00Z'),
+        },
+      ).expect(400);
     });
   });
 });

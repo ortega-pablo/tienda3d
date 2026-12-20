@@ -1377,7 +1377,7 @@ export class QuotesService {
     const product = productId
       ? await this.prisma.product.findUnique({
           where: { id: productId },
-          select: { categoryId: true },
+          select: { categoryId: true, category: { select: { name: true } } },
         })
       : null;
 
@@ -1395,9 +1395,10 @@ export class QuotesService {
           })
         : Promise.resolve(null),
       cache.getGlobals(),
+      // null: la categoría no tiene markup base, propio ni heredado (F27·11).
       product
-        ? this.pricing.resolveBaseMarkup(product.categoryId).catch(() => 0)
-        : Promise.resolve(0),
+        ? this.pricing.resolveBaseMarkup(product.categoryId).catch(() => null)
+        : Promise.resolve(null),
       needsAdhocDefault
         ? this.prisma.globalParam.findUnique({ where: { key: 'adhoc_default_markup_pct' } })
         : Promise.resolve(null),
@@ -1417,11 +1418,14 @@ export class QuotesService {
       //   - Sin producto, sin override de keychain: adhocDefaultMarkup del
       //     global param (default 60%).
       //   - customMarkupPct del cliente pisa todo internamente en el motor.
-      targetMarkupPct: product ? baseMarkup : adhocDefaultMarkup,
+      targetMarkupPct: product ? (baseMarkup ?? 0) : adhocDefaultMarkup,
       marketplaceCommissionPct:
         productChannel && productChannel.commissionPct
           ? Number(productChannel.commissionPct)
           : null,
+      // Sin markup base, el precio sale al 0 %: el motor lo avisa si tampoco
+      // hay escala ni markup propio del cliente (F27·11).
+      categoryWithoutMarkup: product && baseMarkup == null ? product.category.name : null,
     };
     // Precedencia: markupOverridePct (caller, p.ej. tier de llaveros)
     //   > tier resuelta de la categoría del producto > baseMarkup del target.
@@ -1576,8 +1580,8 @@ export class QuotesService {
 /**
  * Une las advertencias del costeo y las del motor de precios, sin duplicados.
  * Son los avisos que el vendedor necesita ver junto al número: filamento sin
- * precio vigente (se costea en 0), comisión de marketplace sin cargar, o
- * comisión + impuestos ≥ 100%.
+ * precio vigente (se costea en 0), comisión de marketplace sin cargar,
+ * comisión + impuestos ≥ 100% o una categoría sin markup para el canal.
  */
 function collectWarnings(cost: CostingResult, line: PriceLine | null): string[] {
   return [...new Set([...cost.warnings, ...(line?.warnings ?? [])])];

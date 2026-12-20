@@ -4,7 +4,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
 import { CategoryTiersService } from '../categories/category-tiers.service';
 import { CostingService } from '../costing/costing.service';
-import { PricingEngine } from './pricing.engine';
+import { categoryWithoutMarkupWarning, PricingEngine } from './pricing.engine';
 import type { CostingResult } from '../costing/costing.types';
 import type {
   ChannelPricingConfig,
@@ -35,6 +35,13 @@ export interface ChannelPriceBlock {
   productCommissionPct: number | null;
   base: PriceLine | null;
   tiers: ChannelTierPrice[];
+  /**
+   * Los avisos del motor para el canal, sin repetir: los de sus precios y, si la
+   * categoría no tiene markup para el canal, ese aunque no haya precio (F27·11).
+   * No traen montos ni markups: los ve también quien no tiene "Ver costos y
+   * márgenes" (F25·8).
+   */
+  warnings: string[];
 }
 
 export interface ProductPricesResponse {
@@ -75,7 +82,7 @@ export class PricingService {
   async forProduct(productId: string): Promise<ProductPricesResponse> {
     const product = await this.prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true, name: true, categoryId: true },
+      select: { id: true, name: true, categoryId: true, category: { select: { name: true } } },
     });
     if (!product) throw new NotFoundException('Producto inexistente');
 
@@ -140,6 +147,10 @@ export class PricingService {
           const needsConfig =
             (base?.missingCommission ?? false) || tierPrices.some((t) => t.line.missingCommission);
 
+          // Sin escalas ni markup base no hay precio que mostrar (ni que publicar
+          // en la tienda), pero el canal dice por qué (F27·11).
+          const withoutMarkup = !base && tierPrices.length === 0;
+
           return {
             channelId: pc.channelId,
             channelName: pc.channel.name,
@@ -153,6 +164,9 @@ export class PricingService {
             productCommissionPct: decOrNull(pc.commissionPct),
             base,
             tiers: tierPrices,
+            warnings: withoutMarkup
+              ? [categoryWithoutMarkupWarning(product.category.name, pc.channel.name)]
+              : channelWarnings(base, tierPrices),
           };
         }),
     );
@@ -299,4 +313,9 @@ export class PricingService {
       retentionIncomePct: decOrNull(c.retentionIncomePct),
     };
   }
+}
+
+/** Los avisos de los precios de un canal, sin repetir (F27·11). */
+export function channelWarnings(base: PriceLine | null, tiers: ChannelTierPrice[]): string[] {
+  return [...new Set([...(base?.warnings ?? []), ...tiers.flatMap((t) => t.line.warnings)])];
 }

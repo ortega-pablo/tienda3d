@@ -2,7 +2,6 @@ import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { ChannelKind, CustomerType, MaterialType, MaterialUnit, TaxMode } from '@prisma/client';
-import request from 'supertest';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { generateIntegrationKey } from '@/common/integration-auth/integration-keys';
@@ -14,6 +13,7 @@ import { CustomerCatalogService } from '@/modules/customers/customer-catalog.ser
 import { CustomerPricingService } from '@/modules/customers/customer-pricing.service';
 import { WebProductsService } from '@/modules/web-catalog/web-products.service';
 import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { integrationCall } from '../../../test/integration-client';
 
 /**
  * F21·1: el sistema le entrega a la tienda el catálogo de cada cliente B2B. Lo
@@ -28,7 +28,7 @@ describe('[int] Catálogo B2B para la tienda', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-    app = moduleRef.createNestApplication();
+    app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
     await app.init();
@@ -103,9 +103,9 @@ describe('[int] Catálogo B2B para la tienda', () => {
     });
 
   const get = (externalId: string, auth = key, suffix = 'catalog') =>
-    request(app.getHttpServer())
-      .get(`/integrations/storefront/v1/customers/${externalId}/${suffix}`)
-      .set('Authorization', `Bearer ${auth}`);
+    integrationCall(app, 'GET', `/integrations/storefront/v1/customers/${externalId}/${suffix}`, {
+      key: auth,
+    });
 
   it('trae lo que puede comprar, con precios, colores, foto y el compromiso del mes', async () => {
     const customer = await wholesaler();
