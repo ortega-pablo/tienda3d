@@ -148,7 +148,7 @@ export class QuotesController {
     @CurrentUser() user: AccessPayload,
   ) {
     await this.quotes.assertVisible(id, canNoInvoice(user));
-    return this.quotes.setStatus(id, body.status, user.sub);
+    return this.quotes.setStatus(id, body.status, user.sub, body.rejectionNote);
   }
 
   @Permissions('quote:create')

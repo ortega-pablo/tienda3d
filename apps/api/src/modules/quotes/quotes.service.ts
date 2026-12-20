@@ -446,7 +446,20 @@ export class QuotesService {
     };
   }
 
-  async setStatus(id: string, status: QuoteStatus, actorId: string): Promise<QuoteDto> {
+  /**
+   * `rejectionNote` es el motivo de un rechazo (F28·10, D42): queda con la
+   * cotización mientras siga rechazada y, si vino de la tienda, viaja en el aviso.
+   */
+  async setStatus(
+    id: string,
+    status: QuoteStatus,
+    actorId: string,
+    rejectionNote?: string,
+  ): Promise<QuoteDto> {
+    const note = rejectionNote?.trim() || null;
+    if (note && status !== QuoteStatus.REJECTED) {
+      throw new BadRequestException('El motivo va solo al rechazar la cotización.');
+    }
     const existing = await this.prisma.quote.findUnique({
       where: { id },
       include: {
@@ -477,7 +490,8 @@ export class QuotesService {
       // filas y abortamos.
       const claimed = await tx.quote.updateMany({
         where: { id, status: existing.status },
-        data: { status },
+        // Salir del rechazo borra el motivo: el que vale es el del último rechazo.
+        data: { status, rejectionNote: note },
       });
       if (claimed.count === 0) {
         throw new ConflictException(
@@ -487,13 +501,15 @@ export class QuotesService {
 
       // Un pedido de la tienda (F21·3): el cliente lo ve en Mi cuenta y, si es la
       // respuesta, le llega un mail. Volver a borrador o reenviarlo también se avisa
-      // (F28·7): la tienda lo muestra "En revisión del taller", sin mail.
+      // (F28·7): la tienda lo muestra "En revisión del taller", sin mail. Un rechazo
+      // lleva su motivo, si lo tiene (F28·10).
       if (existing.externalId) {
         await this.outbox.enqueue(tx, 'b2b_order.status_changed', {
           externalId: existing.externalId,
           code: existing.code,
           status,
           totalCents: Math.round(dec(existing.total) * 100),
+          rejectionNote: note,
           changedAt: new Date().toISOString(),
         });
       }
@@ -518,7 +534,7 @@ export class QuotesService {
       entityId: id,
       action: 'status-change',
       before: { status: existing.status },
-      after: { status },
+      after: note ? { status, rejectionNote: note } : { status },
     });
     return this.get(id);
   }
@@ -1318,6 +1334,7 @@ export class QuotesService {
       total: Prisma.Decimal;
       validUntil: Date | null;
       notes: string | null;
+      rejectionNote: string | null;
       createdById: string | null;
       externalId: string | null;
       createdAt: Date;
@@ -1378,6 +1395,7 @@ export class QuotesService {
       total: dec(q.total),
       validUntil: q.validUntil,
       notes: q.notes,
+      rejectionNote: q.rejectionNote,
       createdById: q.createdById,
       fromStore: q.externalId !== null,
       createdAt: q.createdAt,

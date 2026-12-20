@@ -140,6 +140,8 @@ export interface QuoteDto<TDate = string> extends QuoteSummaryDto<TDate> {
   discount: number;
   validUntil: TDate | null;
   notes: string | null;
+  /** Por qué se rechazó (F28·10); null si no está rechazada o no se dio motivo. */
+  rejectionNote: string | null;
   /** Null en un pedido de la tienda: lo mandó el cliente (F21·3). */
   createdById: string | null;
 

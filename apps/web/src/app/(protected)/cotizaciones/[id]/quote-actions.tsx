@@ -7,7 +7,10 @@ import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
 import { Button } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
+import { Textarea } from '@/components/ui/textarea';
 import { useConfirm } from '@/components/confirm-provider';
 import { useHasPermission } from '@/components/user-provider';
 import type { QuoteDto } from '@tienda3d/shared';
@@ -58,14 +61,21 @@ export function QuoteActions({ quote }: { quote: QuoteDto }) {
   const router = useRouter();
   const confirm = useConfirm();
   const [pending, setPending] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectionNote, setRejectionNote] = useState('');
 
   const transitions = TRANSITIONS[quote.status] ?? [];
 
-  const setStatus = async (status: QuoteDto['status']) => {
+  const setStatus = async (status: QuoteDto['status'], note?: string) => {
     setPending(true);
     try {
-      await api(`/quotes/${quote.id}/status`, { method: 'PATCH', body: { status } });
+      await api(`/quotes/${quote.id}/status`, {
+        method: 'PATCH',
+        body: note ? { status, rejectionNote: note } : { status },
+      });
       toast.success(STATUS_TOAST[status]);
+      setRejecting(false);
+      setRejectionNote('');
       router.refresh();
     } catch (err) {
       handleApiError(err);
@@ -73,6 +83,10 @@ export function QuoteActions({ quote }: { quote: QuoteDto }) {
       setPending(false);
     }
   };
+
+  // Rechazar un pedido de la tienda pide el motivo, que le llega al cliente (F28·10, D42).
+  const choose = (status: QuoteDto['status']) =>
+    status === 'REJECTED' && quote.fromStore ? setRejecting(true) : setStatus(status);
 
   const remove = async () => {
     const ok = await confirm({
@@ -130,7 +144,7 @@ export function QuoteActions({ quote }: { quote: QuoteDto }) {
             <Button
               key={t.to}
               variant={t.to === 'ACCEPTED' ? 'default' : 'outline'}
-              onClick={() => setStatus(t.to)}
+              onClick={() => choose(t.to)}
               disabled={pending}
             >
               {pending && <Spinner size="sm" />}
@@ -143,6 +157,43 @@ export function QuoteActions({ quote }: { quote: QuoteDto }) {
           </Button>
         )}
       </div>
+
+      <Dialog
+        open={rejecting}
+        onOpenChange={(open) => {
+          setRejecting(open);
+          if (!open) setRejectionNote('');
+        }}
+        title="Rechazar el pedido de la tienda"
+        description="El motivo le llega al cliente por mail y en Mi cuenta. Sin motivo, el mail lo invita a escribirnos por WhatsApp."
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setRejecting(false)} disabled={pending}>
+              Volver
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => setStatus('REJECTED', rejectionNote.trim())}
+              disabled={pending}
+            >
+              {pending && <Spinner size="sm" />}
+              Rechazar pedido
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="cot-motivo-rechazo">Motivo (opcional)</Label>
+          <Textarea
+            id="cot-motivo-rechazo"
+            value={rejectionNote}
+            onChange={(e) => setRejectionNote(e.target.value)}
+            maxLength={1000}
+            rows={3}
+            placeholder="Por ejemplo: no tenemos el color Negro hasta enero."
+          />
+        </div>
+      </Dialog>
     </div>
   );
 }
