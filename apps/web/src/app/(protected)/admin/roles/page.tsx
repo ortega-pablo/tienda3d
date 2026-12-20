@@ -28,7 +28,8 @@ export default async function RolesPage() {
       <header>
         <h1 className="text-3xl font-bold">Roles y permisos</h1>
         <p className="text-muted-foreground">
-          Configura los permisos de cada rol. Los cambios se aplican al refrescar la sesión.
+          Configurá los permisos de cada rol. Los cambios valen en el momento, también para quien
+          tiene la sesión abierta.
         </p>
       </header>
 
@@ -36,7 +37,8 @@ export default async function RolesPage() {
         <CardHeader>
           <CardTitle>Matriz de permisos</CardTitle>
           <CardDescription>
-            Tildá los permisos para cada rol y guardá. Los roles del sistema no pueden ser eliminados.
+            Tildá los permisos para cada rol y guardá. Los roles del sistema no pueden ser
+            eliminados.
           </CardDescription>
         </CardHeader>
         <CardContent>

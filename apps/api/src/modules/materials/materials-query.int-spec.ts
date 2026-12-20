@@ -1,13 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { JwtService } from '@nestjs/jwt';
 import { MaterialType, MaterialUnit } from '@prisma/client';
 import request from 'supertest';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { AppModule } from '@/app.module';
-import { truncateAll } from '../../../test/harness';
+import { accessTokenWith, truncateAll } from '../../../test/harness';
 
 /**
  * F2·4: `?activeOnly=false` se leía como `true` (`z.coerce.boolean`), así que
@@ -28,12 +27,6 @@ describe('[int] GET /materials?activeOnly', () => {
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     await app.init();
     prisma = app.get(PrismaService);
-    token = app.get(JwtService).sign({
-      sub: 'u-test',
-      email: 'test@plastik.local',
-      role: 'viewer',
-      permissions: ['material:read'],
-    });
   });
 
   afterAll(async () => {
@@ -42,6 +35,7 @@ describe('[int] GET /materials?activeOnly', () => {
 
   beforeEach(async () => {
     await truncateAll(prisma);
+    token = await accessTokenWith(app, ['material:read']);
     const linea = await prisma.material.create({
       data: { name: 'PLA test', type: MaterialType.FILAMENT, unit: MaterialUnit.KG },
     });

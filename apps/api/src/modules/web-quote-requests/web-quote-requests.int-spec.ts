@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,7 +14,7 @@ import {
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { StorageService } from '@/common/storage/storage.service';
 import { AppModule } from '@/app.module';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 
 /**
  * F15·3: las solicitudes de personalización en el panel. Se miran, cambian de
@@ -52,11 +51,6 @@ describe('[int] Solicitudes de personalización en el panel', () => {
     await rm(base, { recursive: true, force: true });
   });
 
-  const firmar = (permissions: string[]) =>
-    app
-      .get(JwtService)
-      .sign({ sub: fx.userId, email: 'test@plastik.local', role: 'admin', permissions });
-
   beforeEach(async () => {
     await truncateAll(prisma);
     await prisma.integrationClient.deleteMany();
@@ -71,7 +65,11 @@ describe('[int] Solicitudes de personalización en el panel', () => {
       },
     });
     key = generated.key;
-    token = firmar(['ecommerce:orders', 'quote:create', 'quote:read']);
+    token = await accessTokenWith(
+      app,
+      ['ecommerce:orders', 'quote:create', 'quote:read'],
+      fx.userId,
+    );
   });
 
   /** Una solicitud como la entrega el sitio (F15·2). */
@@ -239,7 +237,7 @@ describe('[int] Solicitudes de personalización en el panel', () => {
 
   it('sin ecommerce:orders no se ve nada', async () => {
     const id = await receive();
-    const other = firmar(['quote:read']);
+    const other = await accessTokenWith(app, ['quote:read']);
     await get('', other).expect(403);
     await get(`/${id}/attachment`, other).expect(403);
   });

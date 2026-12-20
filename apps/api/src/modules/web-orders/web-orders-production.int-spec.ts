@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { MaterialType, MaterialUnit } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -14,7 +13,7 @@ import { WebColorOptionsService } from '@/modules/web-catalog/web-color-options.
 import { WebProductsService } from '@/modules/web-catalog/web-products.service';
 import { WebPublicationService } from '@/modules/web-catalog/web-publication.service';
 import { WebVariantsService } from '@/modules/web-catalog/web-variants.service';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 
 /**
  * F14·7: desde un ítem del pedido se genera su orden de producción, con el
@@ -43,21 +42,18 @@ describe('[int] Orden de producción desde un pedido web', () => {
     await app.close();
   });
 
-  const firmar = (permissions: string[]) =>
-    app
-      .get(JwtService)
-      .sign({ sub: fx.userId, email: 'test@plastik.local', role: 'admin', permissions });
+  /** Otro usuario, con solo esos permisos (ver `accessTokenWith`). */
+  const firmar = (permissions: string[]) => accessTokenWith(app, permissions);
 
   beforeEach(async () => {
     await truncateAll(prisma);
     await prisma.outboxEvent.deleteMany();
     fx = await seedFixtures(prisma);
-    token = firmar([
-      'ecommerce:orders',
-      'ecommerce:payments',
-      'production:read',
-      'production:execute',
-    ]);
+    token = await accessTokenWith(
+      app,
+      ['ecommerce:orders', 'ecommerce:payments', 'production:read', 'production:execute'],
+      fx.userId,
+    );
 
     const colors: Record<string, string> = {};
     for (const [nombre, hex] of [
@@ -217,7 +213,7 @@ describe('[int] Orden de producción desde un pedido web', () => {
     const id = await place();
     const item = await itemOf(id);
     await pay(id);
-    await generate(id, item.id, 2, firmar(['ecommerce:orders'])).expect(403);
+    await generate(id, item.id, 2, await firmar(['ecommerce:orders'])).expect(403);
     expect(await prisma.productionOrder.count()).toBe(0);
   });
 });

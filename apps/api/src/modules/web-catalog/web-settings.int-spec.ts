@@ -1,13 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
-import { seedFixtures, truncateAll } from '../../../test/harness';
+import { accessTokenWith, seedFixtures, truncateAll } from '../../../test/harness';
 
 /**
  * F5·8: las condiciones de venta se guardan en el sistema. Se prueba por HTTP
@@ -40,15 +39,10 @@ describe('[int] PUT /web-catalog/settings', () => {
     await app.close();
   });
 
-  const firmar = (userId: string, permissions: string[]) =>
-    app
-      .get(JwtService)
-      .sign({ sub: userId, email: 'test@plastik.local', role: 'admin', permissions });
-
   beforeEach(async () => {
     await truncateAll(prisma);
     const fx = await seedFixtures(prisma);
-    token = firmar(fx.userId, ['ecommerce:read', 'ecommerce:settings']);
+    token = await accessTokenWith(app, ['ecommerce:read', 'ecommerce:settings'], fx.userId);
   });
 
   const put = (body: unknown, auth = token) =>
@@ -109,7 +103,7 @@ describe('[int] PUT /web-catalog/settings', () => {
   });
 
   it('sin el permiso ecommerce:settings no se puede leer ni guardar', async () => {
-    const sinPermiso = firmar('u-otro', ['ecommerce:read', 'ecommerce:write']);
+    const sinPermiso = await accessTokenWith(app, ['ecommerce:read', 'ecommerce:write']);
     await put(valid, sinPermiso).expect(403);
     await request(app.getHttpServer())
       .get('/web-catalog/settings')

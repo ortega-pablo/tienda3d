@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { MaterialType, MaterialUnit } from '@prisma/client';
 import request from 'supertest';
@@ -16,7 +15,7 @@ import {
   type RecalcTimer,
 } from './web-price-recalc.service';
 import { WebProductsService } from './web-products.service';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 
 interface FakeHandle {
   fn: () => void;
@@ -126,12 +125,11 @@ describe('[int] Recálculo automático de los precios web', () => {
       },
       fx.userId,
     );
-    token = app.get(JwtService).sign({
-      sub: fx.userId,
-      email: 'test@plastik.local',
-      role: 'admin',
-      permissions: ['material:read', 'material:write', 'ecommerce:read', 'ecommerce:write'],
-    });
+    token = await accessTokenWith(
+      app,
+      ['material:read', 'material:write', 'ecommerce:read', 'ecommerce:write'],
+      fx.userId,
+    );
   });
 
   const nuevoPrecioPLA = (price: number) =>

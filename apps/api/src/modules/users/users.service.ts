@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { SessionUsers } from '../auth/session-users';
 
 export interface UserListItem {
   id: string;
@@ -11,9 +12,17 @@ export interface UserListItem {
   createdAt: Date;
 }
 
+/**
+ * Cada cambio de un usuario borra lo que la API recuerda de las sesiones
+ * (`SessionUsers`, F25·6): un cambio de rol o una desactivación vale desde su
+ * pedido siguiente.
+ */
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sessionUsers: SessionUsers,
+  ) {}
 
   async list(): Promise<UserListItem[]> {
     return this.prisma.user.findMany({
@@ -58,6 +67,7 @@ export class UsersService {
         role: { select: { id: true, name: true } },
       },
     });
+    this.sessionUsers.clear();
     return user;
   }
 
@@ -69,7 +79,7 @@ export class UsersService {
       const role = await this.prisma.role.findUnique({ where: { id: input.roleId } });
       if (!role) throw new NotFoundException('Rol inexistente');
     }
-    return this.prisma.user
+    const user = await this.prisma.user
       .update({
         where: { id },
         data: input,
@@ -85,6 +95,15 @@ export class UsersService {
       .catch(() => {
         throw new NotFoundException('Usuario inexistente');
       });
+    // Desactivar cierra sus sesiones: si se lo vuelve a activar, tiene que ingresar de nuevo.
+    if (input.isActive === false) {
+      await this.prisma.refreshToken.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    this.sessionUsers.clear();
+    return user;
   }
 
   async changePassword(id: string, newPassword: string): Promise<void> {

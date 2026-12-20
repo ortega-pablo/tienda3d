@@ -1,13 +1,10 @@
-import {
-  ForbiddenException,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import * as crypto from 'node:crypto';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { SessionUsers } from './session-users';
 
 /** Mensaje único para todos los fallos de login: no filtra si el mail existe. */
 const INVALID_CREDENTIALS = 'Credenciales inválidas';
@@ -16,11 +13,21 @@ const MAX_FAILED_ATTEMPTS = 8;
 /** Duración del bloqueo, en minutos. */
 const LOCKOUT_MINUTES = 15;
 
+/**
+ * El usuario de cada pedido (`req.user`, `@CurrentUser()`). Desde F25·6 (D30)
+ * no sale del token: `JwtStrategy` lo lee de la base, con si está activo y los
+ * permisos de su rol de ese momento.
+ */
 export interface AccessPayload {
   sub: string;
   email: string;
   role: string;
   permissions: string[];
+}
+
+/** Lo que firma el token de acceso: solo quién es el usuario. */
+export interface AccessTokenClaims {
+  sub: string;
 }
 
 interface RefreshPayload {
@@ -42,6 +49,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly sessionUsers: SessionUsers,
   ) {}
 
   /**
@@ -57,7 +65,10 @@ export class AuthService {
    * dijera "cuenta bloqueada" y el usuario inexistente dijera otra cosa, el
    * endpoint serviría para enumerar mails registrados.
    */
-  async login(email: string, password: string): Promise<{
+  async login(
+    email: string,
+    password: string,
+  ): Promise<{
     user: AuthenticatedUser;
     accessToken: string;
     accessExpiresIn: number;
@@ -130,11 +141,9 @@ export class AuthService {
     if (stored.revokedAt) throw new UnauthorizedException('Refresh revocado');
     if (stored.expiresAt < new Date()) throw new UnauthorizedException('Refresh expirado');
 
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      include: { role: { include: { permissions: { include: { permission: true } } } } },
-    });
-    if (!user || !user.isActive) throw new UnauthorizedException('Usuario inactivo');
+    // Un usuario desactivado no renueva la sesión.
+    const user = await this.sessionUsers.get(payload.sub);
+    if (!user) throw new UnauthorizedException('Usuario inactivo');
 
     // Rotate: revoke old, issue new
     await this.prisma.refreshToken.update({
@@ -142,14 +151,7 @@ export class AuthService {
       data: { revokedAt: new Date() },
     });
 
-    const authUser: AuthenticatedUser = {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role.name,
-      permissions: user.role.permissions.map((rp) => rp.permission.key),
-    };
-    const access = await this.signAccess(authUser);
+    const access = await this.signAccess(user);
     const newRefresh = await this.issueRefresh(user.id);
 
     return {
@@ -168,30 +170,18 @@ export class AuthService {
       .catch(() => undefined);
   }
 
+  /** `/auth/me`: lo mismo que ve la API en el pedido, que ya lo leyó `JwtStrategy`. */
   async getCurrentUser(userId: string): Promise<AuthenticatedUser> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      include: { role: { include: { permissions: { include: { permission: true } } } } },
-    });
-    if (!user || !user.isActive) throw new ForbiddenException();
-    return {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role.name,
-      permissions: user.role.permissions.map((rp) => rp.permission.key),
-    };
+    const user = await this.sessionUsers.get(userId);
+    if (!user) throw new UnauthorizedException('Usuario inactivo');
+    return { ...user, permissions: [...user.permissions] };
   }
 
-  private async signAccess(user: AuthenticatedUser): Promise<{ token: string; expiresIn: number }> {
+  private async signAccess(user: { id: string }): Promise<{ token: string; expiresIn: number }> {
     const expiresIn = this.parseExpiry(this.config.get<string>('JWT_EXPIRES_IN', '15m'));
-    const payload: AccessPayload = {
-      sub: user.id,
-      email: user.email,
-      role: user.role,
-      permissions: user.permissions,
-    };
-    const token = await this.jwt.signAsync(payload, { expiresIn });
+    // Sin permisos: la API los lee de la base en cada pedido (F25·6).
+    const claims: AccessTokenClaims = { sub: user.id };
+    const token = await this.jwt.signAsync(claims, { expiresIn });
     return { token, expiresIn };
   }
 
@@ -243,11 +233,16 @@ export class AuthService {
     if (!m || !m[1]) return 900;
     const n = Number(m[1]);
     switch (m[2]) {
-      case 's': return n;
-      case 'm': return n * 60;
-      case 'h': return n * 3600;
-      case 'd': return n * 86400;
-      default: return n;
+      case 's':
+        return n;
+      case 'm':
+        return n * 60;
+      case 'h':
+        return n * 3600;
+      case 'd':
+        return n * 86400;
+      default:
+        return n;
     }
   }
 }

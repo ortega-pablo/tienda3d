@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { WebAvailability } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +17,7 @@ import { StorefrontPaymentsClient } from '@/modules/web-catalog/storefront-payme
 import { WebProductsService } from '@/modules/web-catalog/web-products.service';
 import { WebPublicationService } from '@/modules/web-catalog/web-publication.service';
 import { WebVariantsService } from '@/modules/web-catalog/web-variants.service';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 import { WebOrderDeadlinesService } from './web-order-deadlines.service';
 import { WebOrdersService } from './web-orders.service';
 
@@ -54,10 +53,8 @@ describe('[int] Reembolsos y contracargos de los pedidos web', () => {
     await app.close();
   });
 
-  const firmar = (permissions: string[]) =>
-    app
-      .get(JwtService)
-      .sign({ sub: fx.userId, email: 'test@plastik.local', role: 'admin', permissions });
+  /** Otro usuario, con solo esos permisos (ver `accessTokenWith`). */
+  const firmar = (permissions: string[]) => accessTokenWith(app, permissions);
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -65,7 +62,11 @@ describe('[int] Reembolsos y contracargos de los pedidos web', () => {
     await truncateAll(prisma);
     await prisma.outboxEvent.deleteMany();
     fx = await seedFixtures(prisma);
-    token = firmar(['ecommerce:read', 'ecommerce:orders', 'ecommerce:payments']);
+    token = await accessTokenWith(
+      app,
+      ['ecommerce:read', 'ecommerce:orders', 'ecommerce:payments'],
+      fx.userId,
+    );
     const pubId = (
       await app.get(WebProductsService).create(
         {
@@ -198,7 +199,7 @@ describe('[int] Reembolsos y contracargos de los pedidos web', () => {
     const order = await place('BANK_TRANSFER');
     await withdraw(order.externalId);
 
-    await post(`/${order.id}/withdrawal/resolve`, firmar(['ecommerce:read']))
+    await post(`/${order.id}/withdrawal/resolve`, await firmar(['ecommerce:read']))
       .send({ reason: 'Se le devolvió la plata' })
       .expect(403);
     const res = await post(`/${order.id}/withdrawal/resolve`)
@@ -253,7 +254,7 @@ describe('[int] Reembolsos y contracargos de los pedidos web', () => {
     const body = { reason: 'Prueba' };
     await post(`/${online.id}/refund`).send(body).expect(422);
     await payment(online.externalId, 'APPROVED');
-    await post(`/${online.id}/refund`, firmar(['ecommerce:read', 'ecommerce:orders']))
+    await post(`/${online.id}/refund`, await firmar(['ecommerce:read', 'ecommerce:orders']))
       .send(body)
       .expect(403);
 

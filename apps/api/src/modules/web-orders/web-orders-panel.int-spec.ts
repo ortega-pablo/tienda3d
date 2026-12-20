@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { WebAvailability } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +12,7 @@ import { StorefrontOrdersService } from '@/modules/storefront-integration/storef
 import { WebProductsService } from '@/modules/web-catalog/web-products.service';
 import { WebPublicationService } from '@/modules/web-catalog/web-publication.service';
 import { WebVariantsService } from '@/modules/web-catalog/web-variants.service';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 
 /**
  * F14·5: el admin gestiona los pedidos web. Cada acción respeta §5.6 (pagar
@@ -40,16 +39,18 @@ describe('[int] Pedidos web en el panel', () => {
     await app.close();
   });
 
-  const firmar = (permissions: string[]) =>
-    app
-      .get(JwtService)
-      .sign({ sub: fx.userId, email: 'test@plastik.local', role: 'admin', permissions });
+  /** Otro usuario, con solo esos permisos (ver `accessTokenWith`). */
+  const firmar = (permissions: string[]) => accessTokenWith(app, permissions);
 
   beforeEach(async () => {
     await truncateAll(prisma);
     await prisma.outboxEvent.deleteMany();
     fx = await seedFixtures(prisma);
-    token = firmar(['ecommerce:read', 'ecommerce:orders', 'ecommerce:payments']);
+    token = await accessTokenWith(
+      app,
+      ['ecommerce:read', 'ecommerce:orders', 'ecommerce:payments'],
+      fx.userId,
+    );
 
     const pubId = (
       await app.get(WebProductsService).create(
@@ -358,7 +359,7 @@ describe('[int] Pedidos web en el panel', () => {
 
     const customers = await http()
       .get('/customers')
-      .set('Authorization', `Bearer ${firmar(['customer:read'])}`)
+      .set('Authorization', `Bearer ${await firmar(['customer:read'])}`)
       .expect(200);
     const count = (email: string) =>
       customers.body.find((c: { email: string }) => c.email === email)?.webOrderCount;
@@ -428,7 +429,7 @@ describe('[int] Pedidos web en el panel', () => {
   it('sin ecommerce:payments se gestiona el pedido pero no se confirma un cobro (F22·3)', async () => {
     const transferencia = await place({ quantity: 1 });
     const efectivo = await place({ paymentMethod: 'CASH', quantity: 1 });
-    const soloPedidos = firmar(['ecommerce:read', 'ecommerce:orders']);
+    const soloPedidos = await firmar(['ecommerce:read', 'ecommerce:orders']);
     await get(`/${transferencia}`, soloPedidos).expect(200);
     await http()
       .post(`/web-orders/${transferencia}/confirm-transfer`)
@@ -444,7 +445,7 @@ describe('[int] Pedidos web en el panel', () => {
 
   it('sin ecommerce:orders no se ve ni se toca nada', async () => {
     const id = await place();
-    const lector = firmar(['ecommerce:read']);
+    const lector = await firmar(['ecommerce:read']);
     await get('', lector).expect(403);
     await get(`/${id}`, lector).expect(403);
     await http()

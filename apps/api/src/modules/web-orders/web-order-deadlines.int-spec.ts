@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { WebAvailability } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +12,7 @@ import { StorefrontOrdersService } from '@/modules/storefront-integration/storef
 import { WebProductsService } from '@/modules/web-catalog/web-products.service';
 import { WebPublicationService } from '@/modules/web-catalog/web-publication.service';
 import { WebVariantsService } from '@/modules/web-catalog/web-variants.service';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 import { WebOrderDeadlinesService } from './web-order-deadlines.service';
 
 /**
@@ -45,16 +44,18 @@ describe('[int] Plazo para pagar los pedidos web', () => {
     await app.close();
   });
 
-  const firmar = (permissions: string[]) =>
-    app
-      .get(JwtService)
-      .sign({ sub: fx.userId, email: 'test@plastik.local', role: 'admin', permissions });
+  /** Otro usuario, con solo esos permisos (ver `accessTokenWith`). */
+  const firmar = (permissions: string[]) => accessTokenWith(app, permissions);
 
   beforeEach(async () => {
     await truncateAll(prisma);
     await prisma.outboxEvent.deleteMany();
     fx = await seedFixtures(prisma);
-    token = firmar(['ecommerce:read', 'ecommerce:orders', 'ecommerce:payments']);
+    token = await accessTokenWith(
+      app,
+      ['ecommerce:read', 'ecommerce:orders', 'ecommerce:payments'],
+      fx.userId,
+    );
     const pubId = (
       await app.get(WebProductsService).create(
         {
@@ -206,7 +207,7 @@ describe('[int] Plazo para pagar los pedidos web', () => {
 
   it('extender pide el permiso de pagos y un pedido sin pagar', async () => {
     const transfer = await place('BANK_TRANSFER');
-    const soloPedidos = firmar(['ecommerce:read', 'ecommerce:orders']);
+    const soloPedidos = await firmar(['ecommerce:read', 'ecommerce:orders']);
     await post(`/${transfer.webOrderId}/extend-payment`, soloPedidos).expect(403);
     await post(`/${transfer.webOrderId}/confirm-transfer`)
       .send({

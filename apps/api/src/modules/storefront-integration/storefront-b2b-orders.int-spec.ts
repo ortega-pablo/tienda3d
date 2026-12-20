@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import {
   ChannelKind,
@@ -18,7 +17,7 @@ import { generateIntegrationKey } from '@/common/integration-auth/integration-ke
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
 import { CustomerPricingService } from '@/modules/customers/customer-pricing.service';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 
 /**
  * F21·3: el pedido de un cliente B2B entra al panel como cotización enviada, con
@@ -76,12 +75,7 @@ describe('[int] Pedidos B2B de la tienda', () => {
       },
     });
     key = generated.key;
-    token = app.get(JwtService).sign({
-      sub: fx.userId,
-      email: 'test@plastik.local',
-      role: 'admin',
-      permissions: ['quote:read', 'quote:create'],
-    });
+    token = await accessTokenWith(app, ['quote:read', 'quote:create'], fx.userId);
     pieceId = (await prisma.productPiece.findFirstOrThrow({ where: { productId: fx.productId } }))
       .id;
     negro = (await color('Negro', fx.filamentId)).id;

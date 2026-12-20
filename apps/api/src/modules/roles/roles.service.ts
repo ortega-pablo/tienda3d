@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '@/modules/audit/audit.service';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { SessionUsers } from '../auth/session-users';
 
 export interface RoleDto {
   id: string;
@@ -11,11 +12,17 @@ export interface RoleDto {
   userCount: number;
 }
 
+/**
+ * Cada cambio de un rol o de sus permisos borra lo que la API recuerda de las
+ * sesiones (`SessionUsers`, F25·6): vale desde el pedido siguiente de cada
+ * usuario con ese rol.
+ */
 @Injectable()
 export class RolesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly sessionUsers: SessionUsers,
   ) {}
 
   async list(): Promise<RoleDto[]> {
@@ -49,6 +56,7 @@ export class RolesService {
     const role = await this.prisma.role.create({
       data: { name: input.name, description: input.description, isSystem: false },
     });
+    this.sessionUsers.clear();
     return {
       id: role.id,
       name: role.name,
@@ -69,6 +77,7 @@ export class RolesService {
       throw new BadRequestException('No se puede renombrar un rol del sistema');
     }
     await this.prisma.role.update({ where: { id }, data: input });
+    this.sessionUsers.clear();
     const list = await this.list();
     return list.find((r) => r.id === id) as RoleDto;
   }
@@ -100,6 +109,7 @@ export class RolesService {
         data: perms.map((p) => ({ roleId, permissionId: p.id })),
       }),
     ]);
+    this.sessionUsers.clear();
 
     await this.audit.record({
       actorId,
@@ -125,5 +135,6 @@ export class RolesService {
       throw new BadRequestException('Reasigne los usuarios antes de eliminar el rol');
     }
     await this.prisma.role.delete({ where: { id } });
+    this.sessionUsers.clear();
   }
 }
