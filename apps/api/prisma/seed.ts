@@ -88,11 +88,15 @@ const ECOMMERCE_PERMISSIONS = [
  *   en la tienda, la casilla "Catálogo en la tienda" de la ficha de un cliente.
  *   Es el `customer:portal:manage` del portal viejo; vivía en PERMISSIONS con
  *   una excepción para que el operador no lo recibiera.
+ * - F26·6 (D33, `20261220060000_cierre_mensual_a_mano`): correr el cierre
+ *   mensual de los compromisos a mano, desde Clientes. Hasta acá lo pedía
+ *   `customer:write`, que tiene también el operador.
  */
 const ADMIN_ONLY_PERMISSIONS = [
   'pricing:margins:read',
   'pricing:no-invoice:read',
   'customer:portal:manage',
+  'customer:monthly-close',
 ] as const;
 
 /**
