@@ -144,6 +144,11 @@ export interface QuoteDto<TDate = string> extends QuoteSummaryDto<TDate> {
   rejectionNote: string | null;
   /** Null en un pedido de la tienda: lo mandó el cliente (F21·3). */
   createdById: string | null;
+  /**
+   * La solicitud de personalización de la que salió (F15·3), o null. Enviarla se
+   * la manda al cliente por la tienda (F28·5).
+   */
+  webQuoteRequestId: string | null;
 
   items: QuoteItemDto[];
 }

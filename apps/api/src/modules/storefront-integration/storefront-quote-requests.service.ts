@@ -1,9 +1,11 @@
-import { Injectable, UnprocessableEntityException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { Prisma, QuoteStatus, WebQuoteRequestStatus } from '@prisma/client';
 import { z } from 'zod';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { StorageService } from '@/common/storage/storage.service';
 import { AuditService } from '@/modules/audit/audit.service';
+import { PdfService } from '@/modules/quotes/pdf.service';
+import { QuotesService } from '@/modules/quotes/quotes.service';
 import { webCustomerSchema, WebCustomersService } from './web-customers.service';
 
 /** Las mismas reglas que el formulario del sitio (`domain/quotes.ts`). */
@@ -52,6 +54,8 @@ export class StorefrontQuoteRequestsService {
     private readonly storage: StorageService,
     private readonly customers: WebCustomersService,
     private readonly audit: AuditService,
+    private readonly quotes: QuotesService,
+    private readonly pdf: PdfService,
   ) {}
 
   async receive(
@@ -119,6 +123,30 @@ export class StorefrontQuoteRequestsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * El PDF de la cotización de una solicitud (F28·5, D37), para el cliente que la
+   * pidió: solo si la solicitud es de esa cuenta del sitio, está Cotizada y su
+   * cotización se envió. Si no, 404, sin decir cuál de las tres faltó.
+   */
+  async quotePdf(
+    accountId: string,
+    externalId: string,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const found = await this.prisma.webQuoteRequest.findFirst({
+      where: {
+        externalId,
+        status: WebQuoteRequestStatus.QUOTED,
+        customer: { externalId: accountId },
+      },
+      select: { quote: { select: { id: true, status: true } } },
+    });
+    if (!found?.quote || found.quote.status === QuoteStatus.DRAFT) {
+      throw new NotFoundException('Esta solicitud no tiene una cotización enviada');
+    }
+    const quote = await this.quotes.get(found.quote.id);
+    return { buffer: await this.pdf.generateQuotePdf(quote), filename: `${quote.code}.pdf` };
   }
 
   private async find(externalId: string): Promise<QuoteRequestReceived | null> {

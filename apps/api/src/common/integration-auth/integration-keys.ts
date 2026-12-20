@@ -7,6 +7,7 @@ export const INTEGRATION_SCOPES = [
   'orders:events',
   'customers:write',
   'quote-requests:write',
+  'quote-requests:read',
   'b2b:read',
   'b2b-orders:write',
 ] as const;
