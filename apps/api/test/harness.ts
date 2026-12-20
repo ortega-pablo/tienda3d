@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto';
+import type { INestApplicationContext } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import { MaterialType, MaterialUnit, ChannelKind, PrismaClient, TaxMode } from '@prisma/client';
 import { AppModule } from '@/app.module';
 import { PrismaService } from '@/common/prisma/prisma.service';
+import { SessionUsers } from '@/modules/auth/session-users';
 import { TEST_DATABASE_URL } from './db-url';
 
 /**
@@ -218,4 +222,52 @@ export async function seedFixtures(prisma: PrismaService): Promise<Fixtures> {
     filamentId: filament.id,
     materialId: material.id,
   };
+}
+
+/**
+ * Token de acceso para probar las rutas del panel con esos permisos.
+ *
+ * Desde F25·6 (D30) la API no confía en los permisos del token: en cada pedido
+ * lee de la base si el usuario está activo y qué permisos tiene su rol. Por eso
+ * se le dan al rol: con `userId`, al de ese usuario, que queda con esos y
+ * ninguno más; sin él, a un usuario nuevo con un rol propio, para probar otro
+ * juego de permisos en el mismo test sin tocar el del usuario principal.
+ */
+export async function accessTokenWith(
+  app: INestApplicationContext,
+  permissions: string[],
+  userId?: string,
+): Promise<string> {
+  const prisma = app.get(PrismaService);
+  const permissionIds: string[] = [];
+  for (const key of permissions) {
+    const permission = await prisma.permission.upsert({
+      where: { key },
+      create: { key },
+      update: {},
+    });
+    permissionIds.push(permission.id);
+  }
+
+  let id = userId;
+  let roleId: string;
+  if (id) {
+    ({ roleId } = await prisma.user.findUniqueOrThrow({ where: { id }, select: { roleId: true } }));
+    await prisma.rolePermission.deleteMany({ where: { roleId } });
+  } else {
+    const name = `prueba-${randomUUID().slice(0, 8)}`;
+    roleId = (await prisma.role.create({ data: { name } })).id;
+    id = (
+      await prisma.user.create({
+        data: { email: `${name}@plastik.local`, name, passwordHash: 'x', roleId },
+      })
+    ).id;
+  }
+  await prisma.rolePermission.createMany({
+    data: permissionIds.map((permissionId) => ({ roleId, permissionId })),
+  });
+
+  // El rol cambió por fuera de RolesService: la API tiene que volver a leerlo.
+  app.get(SessionUsers).clear();
+  return app.get(JwtService).sign({ sub: id });
 }

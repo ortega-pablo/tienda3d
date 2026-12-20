@@ -1,13 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
-import { seedFixtures, truncateAll } from '../../../test/harness';
+import { accessTokenWith, seedFixtures, truncateAll } from '../../../test/harness';
 import { StorefrontPaymentsClient, type PaymentsReadiness } from './storefront-payments.client';
 
 /**
@@ -51,16 +50,15 @@ describe('[int] Medios de pago de la tienda', () => {
     await app.close();
   });
 
-  const firmar = (userId: string, permissions: string[]) =>
-    app
-      .get(JwtService)
-      .sign({ sub: userId, email: 'test@plastik.local', role: 'admin', permissions });
-
   beforeEach(async () => {
     await truncateAll(prisma);
     await prisma.outboxEvent.deleteMany();
     const fx = await seedFixtures(prisma);
-    token = firmar(fx.userId, ['ecommerce:read', 'ecommerce:settings', 'ecommerce:payments']);
+    token = await accessTokenWith(
+      app,
+      ['ecommerce:read', 'ecommerce:settings', 'ecommerce:payments'],
+      fx.userId,
+    );
     readiness = { MERCADOPAGO: 'ready', MODO: 'missing', GOCUOTAS: 'missing' };
     asked = 0;
   });
@@ -179,7 +177,7 @@ describe('[int] Medios de pago de la tienda', () => {
   });
 
   it('sin el permiso ecommerce:payments no se ve ni se cambia', async () => {
-    const soloAjustes = firmar('u-otro', ['ecommerce:read', 'ecommerce:settings']);
+    const soloAjustes = await accessTokenWith(app, ['ecommerce:read', 'ecommerce:settings']);
     await put(valid, soloAjustes).expect(403);
     await http()
       .get('/web-catalog/settings/payments')

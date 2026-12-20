@@ -1,6 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,7 +16,7 @@ import { MaterialType, MaterialUnit } from '@prisma/client';
 import { WebCategoriesService } from './web-categories.service';
 import { WebColorOptionsService } from './web-color-options.service';
 import { WebProductsService } from './web-products.service';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 
 /**
  * F6·2: el admin sube, ordena y borra las fotos de una publicación. Por HTTP,
@@ -57,12 +56,7 @@ describe('[int] Fotos de la tienda online', () => {
     await truncateAll(prisma);
     await rm(join(base, 'media'), { recursive: true, force: true });
     fx = await seedFixtures(prisma);
-    token = app.get(JwtService).sign({
-      sub: fx.userId,
-      email: 'test@plastik.local',
-      role: 'admin',
-      permissions: ['ecommerce:read', 'ecommerce:write'],
-    });
+    token = await accessTokenWith(app, ['ecommerce:read', 'ecommerce:write'], fx.userId);
     pubId = (await app.get(WebProductsService).create({ name: 'Maceta Geo' }, fx.userId)).id;
   });
 
@@ -246,9 +240,7 @@ describe('[int] Fotos de la tienda online', () => {
     it('pide ecommerce:read', async () => {
       const res = await subir([await jpg(200, 100), 'a.jpg']).expect(201);
       const [imagen] = (res.body as WebProductDto).images;
-      const sinPermiso = app
-        .get(JwtService)
-        .sign({ sub: fx.userId, email: 'x@plastik.local', role: 'operator', permissions: [] });
+      const sinPermiso = await accessTokenWith(app, []);
 
       await media(imagen!.path, sinPermiso).expect(403);
       await request(app.getHttpServer()).get(`/web-catalog/media/${imagen!.path}`).expect(401);
