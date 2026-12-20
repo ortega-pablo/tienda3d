@@ -4,7 +4,11 @@ import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Copy, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import { PASSWORD_MIN_LENGTH, temporaryPasswordSchema } from '@tienda3d/shared';
+import {
+  PASSWORD_MIN_LENGTH,
+  generateTemporaryPassword,
+  temporaryPasswordSchema,
+} from '@tienda3d/shared';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
 import { Button } from '@/components/ui/button';
@@ -12,24 +16,9 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-/** Sin letras ni números que se confundan al dictarla (l, 1, I, O, 0). */
-const ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
-
-/**
- * Una contraseña al azar de 16 caracteres en grupos de 4 (unos 90 bits), con
- * el generador criptográfico del navegador. Descarta los bytes que sesgarían
- * el reparto entre los caracteres.
- */
-function generatePassword(): string {
-  const limit = 256 - (256 % ALPHABET.length);
-  const chars: string[] = [];
-  while (chars.length < 16) {
-    for (const byte of crypto.getRandomValues(new Uint8Array(32))) {
-      if (byte < limit && chars.length < 16) chars.push(ALPHABET[byte % ALPHABET.length]!);
-    }
-  }
-  return chars.join('').replace(/(.{4})(?=.)/g, '$1-');
-}
+/** Como la del comando del servidor (F26·2), con el generador criptográfico del navegador. */
+const generatePassword = () =>
+  generateTemporaryPassword((size) => crypto.getRandomValues(new Uint8Array(size)));
 
 /**
  * "Poner contraseña temporal" (F26·1, D31): la persona entra con ella y el
