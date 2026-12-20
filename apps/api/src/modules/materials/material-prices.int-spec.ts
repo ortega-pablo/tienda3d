@@ -43,11 +43,11 @@ describe('[int] Un solo precio vigente por insumo', () => {
   });
 
   it('marcar otro precio como vigente apaga el anterior sin violar el índice', async () => {
-    const nuevo = await prices.create(fx.filamentId, {
-      supplierId,
-      price: 30_000,
-      setCurrent: true,
-    });
+    const nuevo = await prices.create(
+      fx.filamentId,
+      { supplierId, price: 30_000, setCurrent: true },
+      fx.userId,
+    );
 
     const vigentes = await prisma.supplierMaterial.findMany({
       where: { materialId: fx.filamentId, isCurrent: true },
@@ -59,7 +59,7 @@ describe('[int] Un solo precio vigente por insumo', () => {
   it('el costeo usa el precio vigente, y cambiarlo cambia el costo', async () => {
     const antes = await costing.forProduct(fx.productId);
 
-    await prices.create(fx.filamentId, { supplierId, price: 40_000, setCurrent: true });
+    await prices.create(fx.filamentId, { supplierId, price: 40_000, setCurrent: true }, fx.userId);
     const despues = await costing.forProduct(fx.productId);
 
     // El filamento pasó de 20.000 a 40.000 por kg: el costo tiene que subir.

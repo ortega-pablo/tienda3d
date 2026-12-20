@@ -10,10 +10,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { z } from 'zod';
+import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { AffectsPrices } from '@/common/price-inputs/affects-prices.decorator';
 import { MARGINS_PERMISSION, Permissions } from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
+import type { AccessPayload } from '../auth/auth.service';
 import { MaterialPricesService } from './material-prices.service';
 
 const createSchema = z
@@ -56,15 +58,20 @@ export class MaterialPricesController {
   create(
     @Param('materialId') materialId: string,
     @Body(ZodValidation(createSchema)) body: z.infer<typeof createSchema>,
+    @CurrentUser() user: AccessPayload,
   ) {
-    return this.prices.create(materialId, body);
+    return this.prices.create(materialId, body, user.sub);
   }
 
   @Permissions('material:write', MARGINS_PERMISSION)
   @AffectsPrices('Precio de insumo')
   @Patch(':priceId/current')
-  setCurrent(@Param('materialId') materialId: string, @Param('priceId') priceId: string) {
-    return this.prices.setCurrent(materialId, priceId);
+  setCurrent(
+    @Param('materialId') materialId: string,
+    @Param('priceId') priceId: string,
+    @CurrentUser() user: AccessPayload,
+  ) {
+    return this.prices.setCurrent(materialId, priceId, user.sub);
   }
 
   @Permissions('material:write', MARGINS_PERMISSION)
@@ -74,7 +81,8 @@ export class MaterialPricesController {
   async remove(
     @Param('materialId') materialId: string,
     @Param('priceId') priceId: string,
+    @CurrentUser() user: AccessPayload,
   ): Promise<void> {
-    await this.prices.remove(materialId, priceId);
+    await this.prices.remove(materialId, priceId, user.sub);
   }
 }

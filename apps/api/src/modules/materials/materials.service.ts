@@ -8,6 +8,8 @@ import { Material, MaterialType, MaterialUnit, Prisma, StockMovementType } from 
 import type { RemovalResultDto } from '@tienda3d/shared';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
+import { auditChanges, type AuditSnapshot } from '../audit/audit-changes';
+import { AuditService } from '../audit/audit.service';
 
 export interface MaterialDto {
   id: string;
@@ -100,9 +102,42 @@ export function materialWithoutCost(material: MaterialDto): MaterialWithoutCost 
   return children ? { ...rest, children: children.map(materialWithoutCost) } : rest;
 }
 
+/**
+ * Un insumo en la auditoría (F27·8), sin su stock: el stock cambia solo con un
+ * movimiento, que queda aparte (`stock-adjust`). El recargo de reabastecimiento
+ * lo ve en la pantalla solo quien tiene "Ver costos y márgenes" (F25·8,
+ * `auditLogForViewer`).
+ */
+function materialAuditSnapshot(m: Material): AuditSnapshot {
+  return {
+    name: m.name,
+    sku: m.sku,
+    type: m.type,
+    unit: m.unit,
+    brand: m.brand,
+    color: m.color,
+    colorHex: m.colorHex,
+    densityGCm3: decOrNull(m.densityGCm3),
+    wastePct: dec(m.wastePct),
+    replenishmentMarkupPct: dec(m.replenishmentMarkupPct),
+    minStock: dec(m.minStock),
+    lowStockAlert: m.lowStockAlert,
+    notes: m.notes,
+    imageUrl: m.imageUrl,
+    isActive: m.isActive,
+  };
+}
+
+/**
+ * Cada alta, edición, reactivación, borrado y ajuste de stock de un insumo
+ * queda en la auditoría con quién lo hizo y el antes y el después (F27·8, D39).
+ */
 @Injectable()
 export class MaterialsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async list(filters: { type?: MaterialType; activeOnly?: boolean }): Promise<MaterialDto[]> {
     const where: Prisma.MaterialWhereInput = { parentId: null };
@@ -230,6 +265,13 @@ export class MaterialsService {
       }
       return material;
     });
+    await this.audit.record({
+      actorId,
+      entity: 'Material',
+      entityId: created.id,
+      action: 'create',
+      after: { ...materialAuditSnapshot(created), currentStock: initialStock },
+    });
     return this.get(created.id);
   }
 
@@ -242,7 +284,7 @@ export class MaterialsService {
    * (`activeOnly`) no muestran los colores de un filamento inactivo. Los otros
    * colores de ese filamento quedan como estaban.
    */
-  async update(id: string, input: MaterialUpdate): Promise<MaterialDto> {
+  async update(id: string, input: MaterialUpdate, actorId: string): Promise<MaterialDto> {
     const existing = await this.prisma.material.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Insumo inexistente');
 
@@ -263,22 +305,43 @@ export class MaterialsService {
     const { parentId: _ignored, ...updateData } = input;
     void _ignored;
 
-    const writes: Prisma.PrismaPromise<unknown>[] = [
-      this.prisma.material.update({ where: { id }, data: updateData }),
-    ];
-    if (input.isActive === true && !existing.isActive) {
-      writes.push(
-        this.prisma.material.updateMany({
-          where: existing.parentId
-            ? { id: existing.parentId, isActive: false }
-            : { parentId: id, isActive: false },
-          data: { isActive: true },
-        }),
-      );
+    const reactivating = input.isActive === true && !existing.isActive;
+    const related: Prisma.MaterialWhereInput = existing.parentId
+      ? { id: existing.parentId, isActive: false }
+      : { parentId: id, isActive: false };
+    // Los que vuelven con este (su filamento o sus colores), para la auditoría.
+    const alsoReactivated = reactivating
+      ? await this.prisma.material.findMany({
+          where: related,
+          select: { name: true },
+          orderBy: { name: 'asc' },
+        })
+      : [];
+    const [updated] = await this.prisma
+      .$transaction([
+        this.prisma.material.update({ where: { id }, data: updateData }),
+        ...(reactivating
+          ? [this.prisma.material.updateMany({ where: related, data: { isActive: true } })]
+          : []),
+      ])
+      .catch(() => {
+        throw new NotFoundException('Insumo inexistente');
+      });
+    const changes = auditChanges(materialAuditSnapshot(existing), materialAuditSnapshot(updated), [
+      'name',
+    ]);
+    if (changes) {
+      await this.audit.record({
+        actorId,
+        entity: 'Material',
+        entityId: id,
+        action: 'update',
+        before: changes.before,
+        after: alsoReactivated.length
+          ? { ...changes.after, alsoReactivated: alsoReactivated.map((m) => m.name) }
+          : changes.after,
+      });
     }
-    await this.prisma.$transaction(writes).catch(() => {
-      throw new NotFoundException('Insumo inexistente');
-    });
     return this.get(id);
   }
 
@@ -286,10 +349,10 @@ export class MaterialsService {
    * Con historia (movimientos de stock, o en una receta si no es filamento) no
    * se borra: queda inactivo, un filamento con sus colores, y lo dice (F27·4).
    */
-  async remove(id: string): Promise<RemovalResultDto> {
+  async remove(id: string, actorId: string): Promise<RemovalResultDto> {
     const material = await this.prisma.material.findUnique({
       where: { id },
-      include: { children: { select: { id: true } } },
+      include: { children: { select: { id: true, name: true }, orderBy: { name: 'asc' } } },
     });
     if (!material) throw new NotFoundException('Insumo inexistente');
 
@@ -328,6 +391,9 @@ export class MaterialsService {
       );
     }
 
+    // Un filamento se va con sus colores: la auditoría los nombra.
+    const colors = material.children.length ? { colors: material.children.map((c) => c.name) } : {};
+
     // Non-filament materials with history fall back to soft-delete so we
     // don't lose audit trail or orphan stock movements.
     if (usedInProducts || hasMovements > 0) {
@@ -335,12 +401,32 @@ export class MaterialsService {
         where: { id: { in: ids } },
         data: { isActive: false },
       });
+      await this.audit.record({
+        actorId,
+        entity: 'Material',
+        entityId: id,
+        action: 'deactivate',
+        before: { name: material.name, isActive: material.isActive },
+        after: { name: material.name, isActive: false, ...colors },
+      });
       return { outcome: 'deactivated' };
     }
 
     // Cascade FK handles children rows automatically.
     await this.prisma.material.delete({ where: { id } }).catch(() => {
       throw new NotFoundException('Insumo inexistente');
+    });
+    await this.audit.record({
+      actorId,
+      entity: 'Material',
+      entityId: id,
+      action: 'delete',
+      before: {
+        ...materialAuditSnapshot(material),
+        currentStock: dec(material.currentStock),
+        ...colors,
+      },
+      after: null,
     });
     return { outcome: 'deleted' };
   }
@@ -368,7 +454,7 @@ export class MaterialsService {
       );
     }
 
-    await this.prisma.$transaction([
+    const [updated] = await this.prisma.$transaction([
       this.prisma.material.update({
         where: { id },
         data: { currentStock: { increment: delta } },
@@ -383,6 +469,15 @@ export class MaterialsService {
         },
       }),
     ]);
+    // Por cantidad, como el movimiento: sin el costo (F25·8).
+    await this.audit.record({
+      actorId,
+      entity: 'Material',
+      entityId: id,
+      action: 'stock-adjust',
+      before: { name: material.name, currentStock: dec(updated.currentStock.minus(delta)) },
+      after: { name: material.name, currentStock: dec(updated.currentStock), delta, notes },
+    });
     return this.get(id);
   }
 

@@ -1,3 +1,4 @@
+export * from './audit';
 export * from './customer-form';
 export * from './client-ip';
 export * from './errors';

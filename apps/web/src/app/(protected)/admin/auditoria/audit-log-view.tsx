@@ -1,33 +1,34 @@
 'use client';
 
 import { useState } from 'react';
+import {
+  AUDIT_ENTITY_LABELS,
+  auditEntityLabel,
+  type AuditActorDto,
+  type AuditLogDto,
+} from '@tienda3d/shared';
 import { api } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
+import { handleApiError } from '@/lib/handle-error';
 import { Button } from '@/components/ui/button';
 
-export interface AuditLog {
-  id: string;
-  actorId: string | null;
-  actorName: string | null;
-  entity: string;
-  entityId: string;
-  action: string;
-  before: unknown;
-  after: unknown;
-  at: string;
-}
+/** Las entidades que registra la auditoría, por nombre (F27·8). */
+const ENTITY_OPTIONS = Object.entries(AUDIT_ENTITY_LABELS).sort(([, a], [, b]) =>
+  a.localeCompare(b, 'es'),
+);
 
-const ENTITY_LABEL: Record<string, string> = {
-  GlobalParam: 'Parámetro',
-  Role: 'Rol',
-  User: 'Usuario',
-  Quote: 'Cotización',
-  ProductionOrder: 'Producción',
-};
+const SELECT_CLASS = 'flex h-10 rounded-md border border-input bg-background px-2 text-sm';
 
-export function AuditLogView({ initialLogs }: { initialLogs: AuditLog[] }) {
+export function AuditLogView({
+  initialLogs,
+  actors,
+}: {
+  initialLogs: AuditLogDto[];
+  actors: AuditActorDto[];
+}) {
   const [logs, setLogs] = useState(initialLogs);
   const [entity, setEntity] = useState<string>('');
+  const [actorId, setActorId] = useState<string>('');
   const [loading, setLoading] = useState(false);
 
   const apply = async () => {
@@ -35,8 +36,10 @@ export function AuditLogView({ initialLogs }: { initialLogs: AuditLog[] }) {
     try {
       const params = new URLSearchParams({ limit: '200' });
       if (entity) params.set('entity', entity);
-      const fresh = await api<AuditLog[]>(`/audit?${params}`);
-      setLogs(fresh);
+      if (actorId) params.set('actorId', actorId);
+      setLogs(await api<AuditLogDto[]>(`/audit?${params}`));
+    } catch (err) {
+      handleApiError(err);
     } finally {
       setLoading(false);
     }
@@ -46,16 +49,37 @@ export function AuditLogView({ initialLogs }: { initialLogs: AuditLog[] }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-2">
         <div className="space-y-1.5">
-          <label className="text-xs font-medium">Entidad</label>
+          <label htmlFor="audit-entity" className="text-xs font-medium">
+            Entidad
+          </label>
           <select
+            id="audit-entity"
             value={entity}
             onChange={(e) => setEntity(e.target.value)}
-            className="flex h-10 rounded-md border border-input bg-background px-2 text-sm"
+            className={SELECT_CLASS}
           >
             <option value="">Todas</option>
-            {Object.entries(ENTITY_LABEL).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
+            {ENTITY_OPTIONS.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="audit-actor" className="text-xs font-medium">
+            Usuario
+          </label>
+          <select
+            id="audit-actor"
+            value={actorId}
+            onChange={(e) => setActorId(e.target.value)}
+            className={SELECT_CLASS}
+          >
+            <option value="">Todos</option>
+            {actors.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name} ({a.email})
               </option>
             ))}
           </select>
@@ -83,7 +107,7 @@ export function AuditLogView({ initialLogs }: { initialLogs: AuditLog[] }) {
                 <td className="px-3 py-2 text-xs text-muted-foreground">{formatDateTime(l.at)}</td>
                 <td className="px-3 py-2 text-xs">{l.actorName ?? '—'}</td>
                 <td className="px-3 py-2 text-xs">
-                  <div>{ENTITY_LABEL[l.entity] ?? l.entity}</div>
+                  <div>{auditEntityLabel(l.entity)}</div>
                   <div className="font-mono text-[10px] text-muted-foreground">{l.entityId}</div>
                 </td>
                 <td className="px-3 py-2 text-xs font-mono">{l.action}</td>
@@ -92,6 +116,7 @@ export function AuditLogView({ initialLogs }: { initialLogs: AuditLog[] }) {
                 </td>
                 <td className="px-3 py-2 text-xs font-mono">
                   <JsonPreview value={l.after} />
+                  {l.redacted && <RedactedNote />}
                 </td>
               </tr>
             ))}
@@ -115,6 +140,18 @@ function JsonPreview({ value }: { value: unknown }) {
   return (
     <span className="block max-w-[18rem] truncate" title={text}>
       {text}
+    </span>
+  );
+}
+
+/** A la entrada le faltan datos que el rol de quien mira no ve (F25·8). */
+function RedactedNote() {
+  return (
+    <span
+      className="mt-1 block font-sans text-[11px] text-muted-foreground"
+      title="Los costos y markups los ve quien tiene «Ver costos y márgenes»; las notas internas de los productos, quien puede cambiar Parámetros."
+    >
+      Sin los datos que tu rol no ve.
     </span>
   );
 }

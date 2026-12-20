@@ -8,6 +8,8 @@ import { ChannelKind, InvoiceType, Prisma, TaxMode } from '@prisma/client';
 import type { RemovalResultDto } from '@tienda3d/shared';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
+import { auditChanges, type AuditSnapshot } from '../audit/audit-changes';
+import { AuditService } from '../audit/audit.service';
 
 export interface ChannelDto {
   id: string;
@@ -51,9 +53,22 @@ export interface ChannelInput {
   notes?: string | null;
 }
 
+/** Un canal en la auditoría (F27·8): su configuración, con la comisión y los impuestos. */
+function channelAuditSnapshot({ id: _id, ...channel }: ChannelDto): AuditSnapshot {
+  return channel;
+}
+
+/**
+ * Cada alta, edición (la comisión, los impuestos, activarlo o no) y borrado de
+ * un canal queda en la auditoría con quién lo hizo y el antes y el después
+ * (F27·8, D39).
+ */
 @Injectable()
 export class ChannelsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   async list(): Promise<ChannelDto[]> {
     const channels = await this.prisma.channel.findMany({
@@ -93,16 +108,25 @@ export class ChannelsService {
     };
   }
 
-  async create(input: ChannelInput): Promise<ChannelDto> {
+  async create(input: ChannelInput, actorId: string): Promise<ChannelDto> {
     const slugTaken = await this.prisma.channel.findUnique({ where: { slug: input.slug } });
     if (slugTaken) throw new ConflictException('Slug ya registrado');
-    const created = await this.prisma.channel.create({
-      data: this.toPrismaCreate(input),
+    const created = this.toDto(
+      await this.prisma.channel.create({
+        data: this.toPrismaCreate(input),
+      }),
+    );
+    await this.audit.record({
+      actorId,
+      entity: 'Channel',
+      entityId: created.id,
+      action: 'create',
+      after: channelAuditSnapshot(created),
     });
-    return this.toDto(created);
+    return created;
   }
 
-  async update(id: string, input: Partial<ChannelInput>): Promise<ChannelDto> {
+  async update(id: string, input: Partial<ChannelInput>, actorId: string): Promise<ChannelDto> {
     const existing = await this.prisma.channel.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Canal inexistente');
     if (input.slug && input.slug !== existing.slug) {
@@ -115,15 +139,31 @@ export class ChannelsService {
     if (existing.isSystem && input.slug && input.slug !== existing.slug) {
       throw new BadRequestException('No se puede cambiar el slug de un canal del sistema');
     }
-    const updated = await this.prisma.channel.update({
-      where: { id },
-      data: input as Prisma.ChannelUpdateInput,
-    });
-    return this.toDto(updated);
+    const updated = this.toDto(
+      await this.prisma.channel.update({
+        where: { id },
+        data: input as Prisma.ChannelUpdateInput,
+      }),
+    );
+    const changes = auditChanges(
+      channelAuditSnapshot(this.toDto(existing)),
+      channelAuditSnapshot(updated),
+      ['name'],
+    );
+    if (changes) {
+      await this.audit.record({
+        actorId,
+        entity: 'Channel',
+        entityId: id,
+        action: 'update',
+        ...changes,
+      });
+    }
+    return updated;
   }
 
   /** Con cotizaciones no se borra: queda inactivo y lo dice (F27·4). */
-  async remove(id: string): Promise<RemovalResultDto> {
+  async remove(id: string, actorId: string): Promise<RemovalResultDto> {
     const channel = await this.prisma.channel.findUnique({ where: { id } });
     if (!channel) throw new NotFoundException('Canal inexistente');
     if (channel.isSystem) {
@@ -134,10 +174,26 @@ export class ChannelsService {
     const used = await this.prisma.quote.count({ where: { channelId: id } });
     if (used > 0) {
       await this.prisma.channel.update({ where: { id }, data: { isActive: false } });
+      await this.audit.record({
+        actorId,
+        entity: 'Channel',
+        entityId: id,
+        action: 'deactivate',
+        before: { name: channel.name, isActive: channel.isActive },
+        after: { name: channel.name, isActive: false },
+      });
       return { outcome: 'deactivated' };
     }
     await this.prisma.channel.delete({ where: { id } }).catch(() => {
       throw new NotFoundException('Canal inexistente');
+    });
+    await this.audit.record({
+      actorId,
+      entity: 'Channel',
+      entityId: id,
+      action: 'delete',
+      before: channelAuditSnapshot(this.toDto(channel)),
+      after: null,
     });
     return { outcome: 'deleted' };
   }
