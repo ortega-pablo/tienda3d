@@ -83,9 +83,10 @@ export interface QuoteItemKeychainLot {
 
 /** El precio de un ítem sin guardarlo: la respuesta de `POST /quotes/preview-item`. */
 export interface QuoteItemPreviewDto {
-  unitCost: number;
+  /** El costo y la ganancia llegan solo con "Ver costos y márgenes" (F25·7). */
+  unitCost?: number;
   unitPrice: number;
-  unitProfit: number;
+  unitProfit?: number;
   lineTotal: number;
   /** Cargo de diseño con comisión y régimen, aparte del unitario × cantidad. */
   designSurcharge: number;
@@ -100,10 +101,14 @@ export interface QuoteItemDto {
   productId: string | null;
   description: string;
   quantity: number;
-  unitCost: number;
+  /** Costo por unidad — snapshot al crear. Solo con "Ver costos y márgenes" (F25·7). */
+  unitCost?: number;
   unitPrice: number;
-  /** Ganancia de bolsillo por unidad (Logic C v3) — snapshot al crear. */
-  unitProfit: number;
+  /**
+   * Ganancia de bolsillo por unidad (Logic C v3) — snapshot al crear. Solo con
+   * "Ver costos y márgenes" (F25·7).
+   */
+  unitProfit?: number;
   lineTotal: number;
   adhocPayload: AdhocItemPayload | null;
   /** Desglose de cálculo. null si el usuario no tiene "Ver costos y márgenes"
@@ -228,7 +233,10 @@ export interface AdhocItemPayload {
   loose?: number;
   /** Cotizaciones anteriores a F24: la base que se usó, 'INDIVIDUAL' (1-4) o 'BATCH' (5+). */
   pricingBase?: 'INDIVIDUAL' | 'BATCH';
-  /** Snapshot del markup aplicado por la escala (informativo / auditoría). */
+  /**
+   * Snapshot del markup aplicado por la escala (informativo / auditoría). En el
+   * detalle sale solo con "Ver costos y márgenes" (F25·7).
+   */
   appliedMarkupPct?: number;
   /** Label legible de la escala ("5-24", "100+") para el PDF y el detalle. */
   tierLabel?: string;

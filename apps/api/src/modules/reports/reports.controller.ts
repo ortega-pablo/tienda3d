@@ -1,11 +1,15 @@
 import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
-import { NO_INVOICE_PERMISSION, Permissions } from '@/common/decorators/permissions.decorator';
+import {
+  MARGINS_PERMISSION,
+  NO_INVOICE_PERMISSION,
+  Permissions,
+} from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import type { AccessPayload } from '../auth/auth.service';
 import { CsvService } from './csv.service';
-import { ReportsService } from './reports.service';
+import { ReportsService, dashboardWithoutMargins } from './reports.service';
 
 /**
  * Sin "Ver precios sin factura" (F25·3, D27), las cotizaciones del canal sin
@@ -23,8 +27,11 @@ export class ReportsController {
 
   @Permissions('quote:read')
   @Get('dashboard')
-  dashboard(@CurrentUser() user: AccessPayload) {
-    return this.reports.dashboard(canNoInvoice(user));
+  async dashboard(@CurrentUser() user: AccessPayload) {
+    const kpis = await this.reports.dashboard(canNoInvoice(user));
+    // El costo de las producciones del mes sale solo con "Ver costos y
+    // márgenes" (F25·7, D26).
+    return user.permissions.includes(MARGINS_PERMISSION) ? kpis : dashboardWithoutMargins(kpis);
   }
 
   @Permissions('quote:export')

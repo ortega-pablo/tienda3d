@@ -9,7 +9,8 @@ interface DashboardKpis {
   quotesThisMonth: { count: number; total: number };
   quotesByStatus: Record<string, number>;
   productionsActive: number;
-  productionsThisMonth: { count: number; totalCost: number };
+  /** El costo llega solo con "Ver costos y márgenes" (F25·7). */
+  productionsThisMonth: { count: number; totalCost?: number };
   topProducts: Array<{ productId: string; name: string; quoted: number; produced: number }>;
   lowStock: Array<{
     materialId: string;
@@ -42,9 +43,7 @@ export default async function DashboardPage() {
     <div className="space-y-6">
       <header>
         <h1 className="text-3xl font-bold">Hola, {user.name.split(' ')[0]}</h1>
-        <p className="text-muted-foreground">
-          Resumen de actividad del mes en curso.
-        </p>
+        <p className="text-muted-foreground">Resumen de actividad del mes en curso.</p>
       </header>
 
       {!kpis && (
@@ -64,12 +63,22 @@ export default async function DashboardPage() {
               primary={formatMoney(kpis.quotesThisMonth.total)}
               secondary={`${kpis.quotesThisMonth.count} cotizaciones`}
             />
-            <KpiCard
-              icon={<Factory className="h-5 w-5" />}
-              title="Producciones del mes"
-              primary={formatMoney(kpis.productionsThisMonth.totalCost)}
-              secondary={`${kpis.productionsThisMonth.count} órdenes · ${kpis.productionsActive} activas`}
-            />
+            {kpis.productionsThisMonth.totalCost != null ? (
+              <KpiCard
+                icon={<Factory className="h-5 w-5" />}
+                title="Producciones del mes"
+                primary={formatMoney(kpis.productionsThisMonth.totalCost)}
+                secondary={`${kpis.productionsThisMonth.count} órdenes · ${kpis.productionsActive} activas`}
+              />
+            ) : (
+              // Sin "Ver costos y márgenes" (F25·7): cuántas órdenes, sin su costo.
+              <KpiCard
+                icon={<Factory className="h-5 w-5" />}
+                title="Producciones del mes"
+                primary={formatNumber(kpis.productionsThisMonth.count, 0)}
+                secondary={`órdenes · ${kpis.productionsActive} activas`}
+              />
+            )}
             <KpiCard
               icon={<Boxes className="h-5 w-5" />}
               title="Valor en stock"
@@ -136,9 +145,7 @@ export default async function DashboardPage() {
               <CardContent className="space-y-2 text-sm">
                 {Object.entries(kpis.quotesByStatus).map(([status, count]) => (
                   <div key={status} className="flex justify-between">
-                    <span className="text-muted-foreground">
-                      {STATUS_LABEL[status] ?? status}
-                    </span>
+                    <span className="text-muted-foreground">{STATUS_LABEL[status] ?? status}</span>
                     <span className="font-mono">{count}</span>
                   </div>
                 ))}

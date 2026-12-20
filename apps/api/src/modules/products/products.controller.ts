@@ -12,11 +12,16 @@ import {
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { AffectsPrices } from '@/common/price-inputs/affects-prices.decorator';
-import { NO_INVOICE_PERMISSION, Permissions } from '@/common/decorators/permissions.decorator';
+import {
+  MARGINS_PERMISSION,
+  NO_INVOICE_PERMISSION,
+  Permissions,
+} from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
 import { CostingService } from '../costing/costing.service';
+import { pricesWithoutMargins } from '../pricing/margins';
 import { withoutNoInvoicePrices } from '../pricing/no-invoice';
 import { PricingService } from '../pricing/pricing.service';
 import { ProductsService } from './products.service';
@@ -102,13 +107,14 @@ export class ProductsController {
     return this.products.get(id, user.permissions.includes(NOTES_PERMISSION));
   }
 
-  @Permissions('product:read')
+  // El costeo es todo costo: pide además "Ver costos y márgenes" (F25·7, D26).
+  @Permissions('product:read', MARGINS_PERMISSION)
   @Get(':id/cost')
   cost(@Param('id') id: string) {
     return this.costing.forProduct(id);
   }
 
-  @Permissions('product:read')
+  @Permissions('product:read', MARGINS_PERMISSION)
   @Post(':id/cost')
   costWithOverrides(
     @Param('id') id: string,
@@ -120,8 +126,10 @@ export class ProductsController {
   @Permissions('product:read')
   @Get(':id/prices')
   async prices(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
-    const prices = await this.pricing.forProduct(id);
-    // Los del canal sin factura salen solo con "Ver precios sin factura" (F25·3).
+    const all = await this.pricing.forProduct(id);
+    // El costo, la ganancia y el markup salen solo con "Ver costos y márgenes"
+    // (F25·7), y los del canal sin factura, con "Ver precios sin factura" (F25·3).
+    const prices = user.permissions.includes(MARGINS_PERMISSION) ? all : pricesWithoutMargins(all);
     return user.permissions.includes(NO_INVOICE_PERMISSION)
       ? prices
       : withoutNoInvoicePrices(prices);

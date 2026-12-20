@@ -50,7 +50,7 @@ describe('[int] Flujo de cotización', () => {
     expect(quote.items).toHaveLength(1);
 
     const item = quote.items[0]!;
-    expect(item.unitPrice).toBeGreaterThan(item.unitCost);
+    expect(item.unitPrice).toBeGreaterThan(item.unitCost!);
     expect(item.lineTotal).toBeCloseTo(item.unitPrice * 2, 2);
     expect(quote.total).toBeCloseTo(item.lineTotal, 2);
     // El redondeo del paso 50 aplica al precio de venta.
@@ -81,7 +81,7 @@ describe('[int] Flujo de cotización', () => {
     // implícito no cerraría con el unitProfit snapshoteado.
     expect(item.unitCost).toBeGreaterThan(0);
     expect(item.unitProfit).toBeGreaterThan(0);
-    expect(item.unitPrice - item.unitCost).toBeGreaterThan(item.unitProfit * 0.5);
+    expect(item.unitPrice - item.unitCost!).toBeGreaterThan(item.unitProfit! * 0.5);
   });
 
   it('aceptar imputa el volumen mensual, y volver atrás lo revierte', async () => {
@@ -124,9 +124,9 @@ describe('[int] Flujo de cotización', () => {
     const special = await prisma.customer.create({
       data: { name: 'Especial', type: CustomerType.SPECIAL },
     });
-    await expect(
-      newQuote({ customerId: special.id, customerName: 'Especial' }),
-    ).rejects.toThrow(/no tiene acceso/);
+    await expect(newQuote({ customerId: special.id, customerName: 'Especial' })).rejects.toThrow(
+      /no tiene acceso/,
+    );
   });
 
   it('los códigos no colisionan bajo concurrencia (F-10)', async () => {

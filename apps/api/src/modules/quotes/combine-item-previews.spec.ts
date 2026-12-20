@@ -70,6 +70,14 @@ describe('combineItemPreviews', () => {
     expect(combineItemPreviews([preview({ keychain }), preview()])).not.toHaveProperty('keychain');
   });
 
+  it('sin "Ver costos y márgenes" no hay costo ni ganancia en el total (F25·7)', () => {
+    const sinMargenes = { ...preview(), unitCost: undefined, unitProfit: undefined };
+    const total = combineItemPreviews([preview(), sinMargenes]);
+    expect(total).not.toHaveProperty('unitCost');
+    expect(total).not.toHaveProperty('unitProfit');
+    expect(total.unitPrice).toBe(preview().unitPrice * 2);
+  });
+
   it('sin grupos da todo en cero', () => {
     expect(combineItemPreviews([])).toEqual({
       unitCost: 0,
