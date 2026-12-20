@@ -6,6 +6,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
+import { ReactivateButton } from '@/components/reactivate-button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -44,6 +45,10 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
   const [editing, setEditing] = useState<SupplierDto | null>(null);
   const [pending, setPending] = useState(false);
 
+  /** Pone en la lista el proveedor que devolvió la API. */
+  const replaceSupplier = (updated: SupplierDto) =>
+    setItems((list) => list.map((s) => (s.id === updated.id ? updated : s)));
+
   const save = async () => {
     if (!editing || !editing.name) return;
     setPending(true);
@@ -61,7 +66,7 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
           method: 'PATCH',
           body: payload,
         });
-        setItems((list) => list.map((s) => (s.id === updated.id ? updated : s)));
+        replaceSupplier(updated);
         toast.success('Proveedor actualizado.');
       } else {
         const created = await api<SupplierDto>('/suppliers', { method: 'POST', body: payload });
@@ -74,6 +79,21 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
       handleApiError(err);
     } finally {
       setPending(false);
+    }
+  };
+
+  /** Vuelve a activo un proveedor desactivado (F26·5), con sus precios. */
+  const reactivate = async (supplier: SupplierDto) => {
+    try {
+      const updated = await api<SupplierDto>(`/suppliers/${supplier.id}`, {
+        method: 'PATCH',
+        body: { isActive: true },
+      });
+      replaceSupplier(updated);
+      toast.success(`"${updated.name}" reactivado.`);
+      router.refresh();
+    } catch (err) {
+      handleApiError(err);
     }
   };
 
@@ -143,6 +163,7 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
                 <td className="py-3 text-right">
                   {canWrite && (
                     <div className="flex justify-end gap-1">
+                      {!s.isActive && <ReactivateButton onReactivate={() => reactivate(s)} />}
                       <Button variant="ghost" size="sm" onClick={() => setEditing({ ...s })}>
                         Editar
                       </Button>
@@ -186,9 +207,7 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
                   <Input
                     id="contact"
                     value={editing.contact ?? ''}
-                    onChange={(e) =>
-                      setEditing({ ...editing, contact: e.target.value || null })
-                    }
+                    onChange={(e) => setEditing({ ...editing, contact: e.target.value || null })}
                   />
                 </div>
                 <div className="space-y-1.5">

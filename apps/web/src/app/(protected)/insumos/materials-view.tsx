@@ -17,6 +17,7 @@ import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
 import { useConfirm } from '@/components/confirm-provider';
 import { formatMoney, formatNumber } from '@/lib/format';
+import { ReactivateButton } from '@/components/reactivate-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useHasPermission } from '@/components/user-provider';
@@ -155,11 +156,8 @@ export function MaterialsView({
     router.refresh();
   };
 
-  const handlePricesUpdated = (m: MaterialDto) => {
-    setMaterials((list) => list.map((x) => (x.id === m.id ? m : x)));
-  };
-
-  const handleStockUpdated = (m: MaterialDto) => {
+  /** Pone en la lista la fila que devolvió la API: un insumo, o un color dentro de su filamento. */
+  const replaceMaterial = (m: MaterialDto) => {
     setMaterials((list) => {
       if (m.parentId) {
         return list.map((p) =>
@@ -170,6 +168,25 @@ export function MaterialsView({
       }
       return list.map((x) => (x.id === m.id ? m : x));
     });
+  };
+
+  /**
+   * Vuelve a activo un insumo o un color (F26·5). Un filamento vuelve con sus
+   * colores, y un color, con su filamento si estaba inactivo: se vuelve a leer
+   * la fila del filamento entera.
+   */
+  const reactivate = async (m: MaterialDto, parent?: MaterialDto) => {
+    try {
+      const updated = await api<MaterialDto>(`/materials/${m.id}`, {
+        method: 'PATCH',
+        body: { isActive: true },
+      });
+      replaceMaterial(parent ? await api<MaterialDto>(`/materials/${parent.id}`) : updated);
+      toast.success(reactivatedMessage(m, parent));
+      router.refresh();
+    } catch (err) {
+      handleApiError(err);
+    }
   };
 
   const remove = async (m: MaterialDto) => {
@@ -416,10 +433,19 @@ export function MaterialsView({
                               >
                                 Editar
                               </Button>
-                              {m.isActive && (
+                              {m.isActive ? (
                                 <Button variant="ghost" size="sm" onClick={() => remove(m)}>
                                   ✕
                                 </Button>
+                              ) : (
+                                <ReactivateButton
+                                  onReactivate={() => reactivate(m)}
+                                  title={
+                                    children.some((c) => !c.isActive)
+                                      ? 'Vuelve con sus variantes'
+                                      : undefined
+                                  }
+                                />
                               )}
                             </>
                           )}
@@ -498,10 +524,17 @@ export function MaterialsView({
                                     >
                                       Editar
                                     </Button>
-                                    {c.isActive && (
+                                    {c.isActive ? (
                                       <Button variant="ghost" size="sm" onClick={() => remove(c)}>
                                         ✕
                                       </Button>
+                                    ) : (
+                                      <ReactivateButton
+                                        onReactivate={() => reactivate(c, m)}
+                                        title={
+                                          m.isActive ? undefined : `Vuelve junto con "${m.name}"`
+                                        }
+                                      />
                                     )}
                                   </>
                                 )}
@@ -544,7 +577,7 @@ export function MaterialsView({
           suppliers={suppliers}
           onClose={() => setShowingPricesFor(null)}
           onMaterialUpdated={(m) => {
-            handlePricesUpdated(m);
+            replaceMaterial(m);
             setShowingPricesFor(m);
           }}
         />
@@ -554,7 +587,7 @@ export function MaterialsView({
           material={showingStockFor}
           onClose={() => setShowingStockFor(null)}
           onMaterialUpdated={(m) => {
-            handleStockUpdated(m);
+            replaceMaterial(m);
             setShowingStockFor(m);
             // Si se abrió desde "Editar", el formulario muestra el stock nuevo.
             setDialog((d) => (d?.material?.id === m.id ? { ...d, material: m } : d));
@@ -563,6 +596,18 @@ export function MaterialsView({
       )}
     </div>
   );
+}
+
+/** Qué volvió además del insumo: sus variantes, o el filamento de la variante. */
+function reactivatedMessage(m: MaterialDto, parent?: MaterialDto): string {
+  if (parent) {
+    return parent.isActive
+      ? 'Variante reactivada.'
+      : `Variante reactivada, junto con "${parent.name}".`;
+  }
+  const variants = (m.children ?? []).filter((c) => !c.isActive).length;
+  if (variants === 0) return 'Insumo reactivado.';
+  return `Insumo reactivado, con ${variants === 1 ? 'su variante' : `sus ${variants} variantes`}.`;
 }
 
 function FragmentSafe({ children }: { children: React.ReactNode }) {

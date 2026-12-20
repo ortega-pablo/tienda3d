@@ -232,7 +232,15 @@ export class MaterialsService {
     return this.get(created.id);
   }
 
-  /** Edita un insumo sin tocar su stock: el stock se cambia con `adjustStock` (F27·3). */
+  /**
+   * Edita un insumo sin tocar su stock: el stock se cambia con `adjustStock` (F27·3).
+   *
+   * Reactivar uno inactivo (`isActive: true`) es el camino inverso de `remove`
+   * (F26·5): un filamento se desactiva con sus colores y vuelve con ellos, y un
+   * color vuelve con su filamento si estaba inactivo, porque los selectores
+   * (`activeOnly`) no muestran los colores de un filamento inactivo. Los otros
+   * colores de ese filamento quedan como estaban.
+   */
   async update(id: string, input: MaterialUpdate): Promise<MaterialDto> {
     const existing = await this.prisma.material.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Insumo inexistente');
@@ -254,7 +262,20 @@ export class MaterialsService {
     const { parentId: _ignored, ...updateData } = input;
     void _ignored;
 
-    await this.prisma.material.update({ where: { id }, data: updateData }).catch(() => {
+    const writes: Prisma.PrismaPromise<unknown>[] = [
+      this.prisma.material.update({ where: { id }, data: updateData }),
+    ];
+    if (input.isActive === true && !existing.isActive) {
+      writes.push(
+        this.prisma.material.updateMany({
+          where: existing.parentId
+            ? { id: existing.parentId, isActive: false }
+            : { parentId: id, isActive: false },
+          data: { isActive: true },
+        }),
+      );
+    }
+    await this.prisma.$transaction(writes).catch(() => {
       throw new NotFoundException('Insumo inexistente');
     });
     return this.get(id);
