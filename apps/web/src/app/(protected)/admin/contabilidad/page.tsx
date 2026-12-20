@@ -34,12 +34,13 @@ export default async function AccountingPage() {
         subtitle="Reabastecimiento por insumo + recargos sobre energía y mano de obra. Profit aplicado solo sobre el precio de fabricación."
       >
         <p className="mb-3">
-          La diferencia respecto a la lógica anterior: <strong>la ganancia ya no se calcula
-          sobre todo el costo</strong>. Se calcula solo sobre el &ldquo;precio de fabricación&rdquo;
-          (filamento, máquina, mano de obra, marketing y provisiones). Los <em>otros insumos</em>
-          {' '}quedan afuera del profit y se suman después, recompuestos por su propio% de
-          reabastecimiento. La ganancia que ves <strong>es lo que entra al bolsillo</strong>; los
-          insumos extra ya tienen su recargo para reposición.
+          La diferencia respecto a la lógica anterior:{' '}
+          <strong>la ganancia ya no se calcula sobre todo el costo</strong>. Se calcula solo sobre
+          el &ldquo;precio de fabricación&rdquo; (filamento, máquina, mano de obra, marketing y
+          provisiones). Los <em>otros insumos</em> quedan afuera del profit y se suman después,
+          recompuestos por su propio% de reabastecimiento. La ganancia que ves{' '}
+          <strong>es lo que entra al bolsillo</strong>; los insumos extra ya tienen su recargo para
+          reposición.
         </p>
 
         <Block heading="A · Filamento (con desperdicio + reabastecimiento)">
@@ -53,8 +54,8 @@ export default async function AccountingPage() {
             <Code>filamento_total = (filamento_pieza + desperdicio) × (1 + reab%/100)</Code>
           </p>
           <p>
-            El <Code>reab%</Code> (campo <Code>replenishmentMarkupPct</Code>) cubre la reposición
-            de stock — <strong>no es ganancia</strong>. Default 15%. Se carga por insumo en{' '}
+            El <Code>reab%</Code> (campo <Code>replenishmentMarkupPct</Code>) cubre la reposición de
+            stock — <strong>no es ganancia</strong>. Default 15%. Se carga por insumo en{' '}
             <Code>/insumos</Code>; las variantes (colores) lo heredan del filamento padre.
           </p>
         </Block>
@@ -75,19 +76,13 @@ export default async function AccountingPage() {
             <Code>energía_raw = (W / 1000) × kWh_cost</Code>
           </p>
           <p>
-            <Code>
-              energía = energía_raw × (1 + kwh_markup_pct/100)
-            </Code>
-            {' '}({get('kwh_markup_pct')}% actual)
+            <Code>energía = energía_raw × (1 + kwh_markup_pct/100)</Code> ({get('kwh_markup_pct')}%
+            actual)
           </p>
           <p>
-            <Code>
-              hora_máquina = depreciación + energía + mantenimiento
-            </Code>
+            <Code>hora_máquina = depreciación + energía + mantenimiento</Code>
           </p>
-          <p>
-            Donde:
-          </p>
+          <p>Donde:</p>
           <ul className="ml-4 list-disc">
             <li>
               <Code>depreciación = (acquisition − residual) / useful_life_h</Code>
@@ -105,15 +100,11 @@ export default async function AccountingPage() {
 
         <Block heading="D · Mano de obra (con recargo)">
           <p>
-            <Code>
-              labor_raw = (assemblyMin + managementMin) / 60 × labor_hour_cost
-            </Code>
+            <Code>labor_raw = (assemblyMin + managementMin) / 60 × labor_hour_cost</Code>
           </p>
           <p>
-            <Code>
-              labor = labor_raw × (1 + labor_markup_pct/100)
-            </Code>
-            {' '}({get('labor_markup_pct')}% actual)
+            <Code>labor = labor_raw × (1 + labor_markup_pct/100)</Code> ({get('labor_markup_pct')}%
+            actual)
           </p>
           <p>
             El recargo cubre tiempo improductivo, retoques, soporte post-venta. Se configura en{' '}
@@ -129,23 +120,19 @@ export default async function AccountingPage() {
 
         <Block heading="F · Precio de fabricación + costo total">
           <p>
-            <Code>proceso = A + C + D + E</Code>
-            {' '}<span className="text-muted-foreground">(¡sin B!)</span>
+            <Code>proceso = A + C + D + E</Code>{' '}
+            <span className="text-muted-foreground">(¡sin B!)</span>
           </p>
           <p>
-            <Code>
-              precio_fabricación = proceso × (1 + contingency%/100 + reinvestment%/100)
-            </Code>
+            <Code>precio_fabricación = proceso × (1 + contingency%/100 + reinvestment%/100)</Code>
           </p>
           <p>
-            <Code>
-              costo_total = precio_fabricación + B
-            </Code>
+            <Code>costo_total = precio_fabricación + B</Code>
           </p>
           <p>
-            El <strong>precio de fabricación</strong> es la base para el profit (ver sección 2).
-            El <strong>costo total</strong> es el costo absoluto del producto y se usa para
-            reportes y márgenes brutos.
+            El <strong>precio de fabricación</strong> es la base para el profit (ver sección 2). El{' '}
+            <strong>costo total</strong> es el costo absoluto del producto y se usa para reportes y
+            márgenes brutos.
           </p>
         </Block>
 
@@ -153,9 +140,8 @@ export default async function AccountingPage() {
           <strong>Ejemplo Cuaderno A5</strong> (15% reab. en filamento + hojas, 5% en obra y
           energía, 60% markup, 5% contingencia, 10% reinversión):
           <br />
-          A_con_reab = 4.002,17 × 1,15 = 4.602,50 · B_con_reab = 2.855,04 × 1,15 = 3.283,30 ·
-          C ≈ 1.837,72 (incluye recargo de energía) · D = 5.000 × 1,05 = 5.250 ·
-          E = 750.
+          A_con_reab = 4.002,17 × 1,15 = 4.602,50 · B_con_reab = 2.855,04 × 1,15 = 3.283,30 · C ≈
+          1.837,72 (incluye recargo de energía) · D = 5.000 × 1,05 = 5.250 · E = 750.
           <br />
           <strong>proceso</strong> = 4.602,50 + 1.837,72 + 5.250 + 750 = 12.440,22 ·
           <strong> precio_fabricación</strong> = 12.440,22 × 1,15 = 14.306,25 ·
@@ -180,23 +166,22 @@ export default async function AccountingPage() {
         <Block heading="Por qué el profit es fijo entre canales">
           <p>
             El <Code>profit</Code> sale solo de <Code>precio_fabricación × markup</Code> — no
-            depende de la comisión ni del régimen. Para que la ecuación cierre, el precio
-            sube en canales con más comisión (MELI) y baja en canales sin comisión (Efectivo),
-            pero <strong>la ganancia que entra a tu bolsillo es siempre la misma</strong>.
+            depende de la comisión ni del régimen. Para que la ecuación cierre, el precio sube en
+            canales con más comisión (MELI) y baja en canales sin comisión (Efectivo), pero{' '}
+            <strong>la ganancia que entra a tu bolsillo es siempre la misma</strong>.
           </p>
           <p>
-            Y como los <em>otros insumos</em> tampoco entran al markup, agregar un insumo más
-            caro al producto no infla la ganancia: solo recompone su propio costo.
+            Y como los <em>otros insumos</em> tampoco entran al markup, agregar un insumo más caro
+            al producto no infla la ganancia: solo recompone su propio costo.
           </p>
         </Block>
 
         <Block heading="Diferencia con la lógica anterior (Logic B)">
           <p>
-            Antes (Logic B):{' '}
-            <Code>profit = costo_con_provisiones × markup%</Code>. La ganancia incluía un
-            recargo sobre todos los insumos extra — eso significaba que insumos como packaging
-            o hojas inflaban el profit aunque no los hubieras pagado vos como ganancia, sino
-            como costo de reposición. Logic C v3 separa los dos roles: <em>reab%</em> repone, {' '}
+            Antes (Logic B): <Code>profit = costo_con_provisiones × markup%</Code>. La ganancia
+            incluía un recargo sobre todos los insumos extra — eso significaba que insumos como
+            packaging o hojas inflaban el profit aunque no los hubieras pagado vos como ganancia,
+            sino como costo de reposición. Logic C v3 separa los dos roles: <em>reab%</em> repone,{' '}
             <em>markup%</em> da ganancia.
           </p>
         </Block>
@@ -228,16 +213,15 @@ export default async function AccountingPage() {
           <ul className="ml-4 list-disc space-y-1">
             <li>
               <strong>DIRECT_SALE</strong> · global, viene del parámetro{' '}
-              <Code>direct_sale_commission_pct</Code> ({get('direct_sale_commission_pct')}%
-              actual). No se puede sobreescribir por producto ni por escala.
+              <Code>direct_sale_commission_pct</Code> ({get('direct_sale_commission_pct')}% actual).
+              No se puede sobreescribir por producto ni por escala.
             </li>
             <li>
               <strong>CASH</strong> · siempre 0%.
             </li>
             <li>
-              <strong>MARKETPLACE</strong> · cargada en{' '}
-              <Code>ProductChannel.commissionPct</Code> al habilitar el canal. El producto no
-              guarda si no la cargás.
+              <strong>MARKETPLACE</strong> · cargada en <Code>ProductChannel.commissionPct</Code> al
+              habilitar el canal. El producto no guarda si no la cargás.
             </li>
             <li>
               <strong>CUSTOM</strong> · default del canal, override por escala.
@@ -249,25 +233,24 @@ export default async function AccountingPage() {
           <p>
             El régimen unificado es global: parámetro <Code>unified_regime_pct</Code> (
             {get('unified_regime_pct')}% actual). Se aplica a todo canal en modo SIMPLE y se
-            descuenta del denominador. Se edita desde la página de Canales (Configuración global
-            de pricing).
+            descuenta del denominador. Se edita desde la página de Canales (Configuración global de
+            pricing).
           </p>
           <p>
             <strong>Excepción: canales CASH (Contado S/F)</strong> están exentos de régimen por
-            naturaleza — operan sin factura, así que la deducción no corresponde. El motor
-            fuerza <Code>régimen = 0</Code> para todo canal con <Code>kind = CASH</Code>,
-            independientemente del valor global. El profit del vendedor sigue siendo el mismo
-            entre canales (Logic C v3:{' '}
-            <Code>fabricationPrice × markup</Code>).
+            naturaleza — operan sin factura, así que la deducción no corresponde. El motor fuerza{' '}
+            <Code>régimen = 0</Code> para todo canal con <Code>kind = CASH</Code>,
+            independientemente del valor global. El profit del vendedor sigue siendo el mismo entre
+            canales (Logic C v3: <Code>fabricationPrice × markup</Code>).
           </p>
         </Block>
 
         <Block heading="Modelo detallado (preparado, opt-in por canal)">
           <p>
             Cuando un canal usa <Code>taxMode = DETAILED</Code>, el régimen se desglosa en IIBB +
-            retenciones de IVA/IIBB/Ganancias y, opcionalmente, se aplica IVA 21% al precio
-            final. Hoy todos los canales del sistema están en modo SIMPLE; el modo detallado se
-            activa cuando se integre AFIP/ARCA.
+            retenciones de IVA/IIBB/Ganancias y, opcionalmente, se aplica IVA 21% al precio final.
+            Hoy todos los canales del sistema están en modo SIMPLE; el modo detallado se activa
+            cuando se integre AFIP/ARCA.
           </p>
         </Block>
       </Section>
@@ -284,12 +267,12 @@ export default async function AccountingPage() {
             <Code>unitCost</Code> = costo total del producto al momento.
           </li>
           <li>
-            <Code>unitPrice</Code> = precio resuelto por el <Code>PricingEngine</Code> con la
-            escala que aplica a esa cantidad.
+            <Code>unitPrice</Code> = precio resuelto por el <Code>PricingEngine</Code> con la escala
+            que aplica a esa cantidad.
           </li>
           <li>
-            <Code>unitProfit</Code> = ganancia de bolsillo por unidad{' '}
-            (<Code>fabricación × markup%</Code>) — fija entre canales.
+            <Code>unitProfit</Code> = ganancia de bolsillo por unidad (
+            <Code>fabricación × markup%</Code>) — fija entre canales.
           </li>
           <li>
             <Code>lineTotal</Code> = <Code>unitPrice × quantity</Code>.
@@ -309,10 +292,7 @@ export default async function AccountingPage() {
         </p>
       </Section>
 
-      <Section
-        icon={<Receipt className="h-5 w-5 text-primary" />}
-        title="4 · Stock y producción"
-      >
+      <Section icon={<Receipt className="h-5 w-5 text-primary" />} title="4 · Stock y producción">
         <p>
           Las órdenes de producción tipo <Code>ProductionOrder</Code> recorren el ciclo{' '}
           <Code>PLANNED → IN_PROGRESS → DONE</Code>. Al pasar a <Code>DONE</Code>, en una sola
@@ -332,10 +312,9 @@ export default async function AccountingPage() {
           <Code>ADJUSTMENT</Code> con notas obligatorias.
         </p>
         <p>
-          La <Code>StockMovement.unitCost</Code> se completa al ingresar mercadería; al consumir
-          en producción se deja vacío (el costeo en producción usa el precio vigente del
-          insumo, no el costo histórico — pendiente migrar a método FIFO/promedio si lo
-          necesitás).
+          La <Code>StockMovement.unitCost</Code> se completa al ingresar mercadería; al consumir en
+          producción se deja vacío (el costeo en producción usa el precio vigente del insumo, no el
+          costo histórico — pendiente migrar a método FIFO/promedio si lo necesitás).
         </p>
       </Section>
 
@@ -344,8 +323,8 @@ export default async function AccountingPage() {
         title="5 · Auditoría — qué se registra"
       >
         <p>
-          La tabla <Code>AuditLog</Code> guarda <Code>before/after</Code> en JSON para los
-          cambios sensibles. Hoy se loguea automáticamente en:
+          La tabla <Code>AuditLog</Code> guarda <Code>before/after</Code> en JSON para los cambios
+          sensibles. Hoy se loguea automáticamente en:
         </p>
         <ul className="ml-4 list-disc">
           <li>
@@ -359,12 +338,27 @@ export default async function AccountingPage() {
             <strong>Cotizaciones</strong> — transiciones de estado.
           </li>
           <li>
-            <strong>Producciones</strong> — transiciones de estado (incluye el cambio a DONE
-            que dispara el descuento de stock).
+            <strong>Producciones</strong> — transiciones de estado (incluye el cambio a DONE que
+            dispara el descuento de stock).
+          </li>
+          <li>
+            <strong>Clientes</strong> — la ficha y sus condiciones, el catálogo en la tienda, sus
+            categorías y compromisos (también suspenderlos o reactivarlos a mano), sus productos
+            asignados y el borrado.
+          </li>
+          <li>
+            <strong>Usuarios</strong> — alta, nombre, rol, activo, contraseña temporal, desbloqueo y
+            cambio de contraseña, nunca la contraseña.
+          </li>
+          <li>
+            <strong>Catálogo</strong> — productos con sus piezas, insumos y sus ajustes de stock,
+            precios de los proveedores, proveedores y canales con su comisión: altas, ediciones,
+            reactivaciones y borrados.
           </li>
         </ul>
         <p>
-          El listado completo está en <Code>/admin/auditoria</Code> con filtro por entidad.
+          El listado completo está en <Code>/admin/auditoria</Code> con filtro por entidad y por
+          usuario. Sin <Code>pricing:margins:read</Code> los costos y markups no se ven.
         </p>
       </Section>
 
@@ -374,8 +368,8 @@ export default async function AccountingPage() {
       >
         <ul className="ml-4 list-disc space-y-1">
           <li>
-            <Code>parameter:write</Code> — modificar parámetros globales (afecta el precio de
-            todos los productos).
+            <Code>parameter:write</Code> — modificar parámetros globales (afecta el precio de todos
+            los productos).
           </li>
           <li>
             <Code>role:manage</Code> y <Code>user:manage</Code> — gestionar permisos. Los roles{' '}
@@ -455,7 +449,5 @@ function Block({ heading, children }: { heading: string; children: React.ReactNo
 }
 
 function Code({ children }: { children: React.ReactNode }) {
-  return (
-    <code className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono">{children}</code>
-  );
+  return <code className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono">{children}</code>;
 }

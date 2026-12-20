@@ -2,10 +2,12 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@n
 import { ChannelKind, InvoiceType, TaxMode } from '@prisma/client';
 import type { RemovalResultDto } from '@tienda3d/shared';
 import { z } from 'zod';
+import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { AffectsPrices } from '@/common/price-inputs/affects-prices.decorator';
 import { Permissions } from '@/common/decorators/permissions.decorator';
 import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
+import type { AccessPayload } from '../auth/auth.service';
 import { ChannelsService } from './channels.service';
 
 const createSchema = z.object({
@@ -53,8 +55,11 @@ export class ChannelsController {
 
   @Permissions('channel:write')
   @Post()
-  create(@Body(ZodValidation(createSchema)) body: z.infer<typeof createSchema>) {
-    return this.channels.create(body);
+  create(
+    @Body(ZodValidation(createSchema)) body: z.infer<typeof createSchema>,
+    @CurrentUser() user: AccessPayload,
+  ) {
+    return this.channels.create(body, user.sub);
   }
 
   @Permissions('channel:write')
@@ -63,14 +68,15 @@ export class ChannelsController {
   update(
     @Param('id') id: string,
     @Body(ZodValidation(updateSchema)) body: z.infer<typeof updateSchema>,
+    @CurrentUser() user: AccessPayload,
   ) {
-    return this.channels.update(id, body);
+    return this.channels.update(id, body, user.sub);
   }
 
   // 200 con lo que pasó: con cotizaciones queda inactivo (F27·4).
   @Permissions('channel:write')
   @Delete(':id')
-  remove(@Param('id') id: string): Promise<RemovalResultDto> {
-    return this.channels.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AccessPayload): Promise<RemovalResultDto> {
+    return this.channels.remove(id, user.sub);
   }
 }

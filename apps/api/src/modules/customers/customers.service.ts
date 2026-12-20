@@ -5,11 +5,21 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { CustomerSource, CustomerSuspensionReason, CustomerType, Prisma } from '@prisma/client';
+import {
+  Customer,
+  CustomerCategoryCommitment,
+  CustomerProduct,
+  CustomerSource,
+  CustomerSuspensionReason,
+  CustomerType,
+  Prisma,
+} from '@prisma/client';
 import type { RemovalResultDto } from '@tienda3d/shared';
 import { STORE_CATALOG_PERMISSION } from '@/common/decorators/permissions.decorator';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
+import { auditChanges, type AuditSnapshot } from '../audit/audit-changes';
+import { AuditService } from '../audit/audit.service';
 import { visibleQuotes } from '../pricing/no-invoice';
 import type { CustomerPricingProfile } from '../pricing/pricing.types';
 
@@ -448,12 +458,74 @@ function assertCanChangeStoreCatalog(
   throw new ForbiddenException(`Permiso requerido: ${STORE_CATALOG_PERMISSION}`);
 }
 
+/**
+ * La ficha de un cliente en la auditoría (F27·8): sus datos, el tipo, las
+ * condiciones de precio (los "Pricing flags") y el catálogo en la tienda.
+ */
+function customerAuditSnapshot(c: Customer): AuditSnapshot {
+  return {
+    name: c.name,
+    type: c.type,
+    email: c.email,
+    phone: c.phone,
+    taxId: c.taxId,
+    notes: c.notes,
+    isActive: c.isActive,
+    skipChannelCommission: c.skipChannelCommission,
+    skipMarketing: c.skipMarketing,
+    skipRegime: c.skipRegime,
+    skipReinvestment: c.skipReinvestment,
+    hasPortalAccess: c.hasPortalAccess,
+  };
+}
+
+/** Una categoría de un cliente (mayorista o consignación) en la auditoría, con quién es y cuál. */
+function commitmentAuditSnapshot(
+  row: CustomerCategoryCommitment,
+  names: { customer: string; category: string },
+): AuditSnapshot {
+  return {
+    ...names,
+    minTierQty: row.minTierQty,
+    monthlyCommitmentQty: row.monthlyCommitmentQty,
+    isWholesaleSuspended: row.isWholesaleSuspended,
+    suspensionReason: row.suspensionReason,
+    suspendedAt: row.suspendedAt?.toISOString() ?? null,
+    notes: row.notes,
+  };
+}
+
+/**
+ * Un producto asignado a un cliente especial en la auditoría. El markup propio
+ * lo ve en la pantalla solo quien tiene "Ver costos y márgenes" (F25·8,
+ * `auditLogForViewer`).
+ */
+function customerProductAuditSnapshot(
+  row: CustomerProduct,
+  names: { customer: string; product: string },
+): AuditSnapshot {
+  return { ...names, customMarkupPct: decOrNull(row.customMarkupPct), notes: row.notes };
+}
+
+/**
+ * Cada cambio de un cliente desde el panel queda en la auditoría con quién lo
+ * hizo y el antes y el después (F27·8, D39): la ficha y sus condiciones, el
+ * catálogo en la tienda, sus categorías y compromisos (también suspenderlos o
+ * reactivarlos a mano), sus productos asignados y el borrado.
+ */
 @Injectable()
 export class CustomersWriteService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /** `storeCatalog`: si quien pide tiene "Habilitar el catálogo en la tienda". */
-  async create(input: CustomerInput, storeCatalog: boolean): Promise<{ id: string }> {
+  async create(
+    input: CustomerInput,
+    storeCatalog: boolean,
+    actorId: string,
+  ): Promise<{ id: string }> {
     // Un cliente nuevo nace sin catálogo en la tienda.
     assertCanChangeStoreCatalog(false, input.hasPortalAccess, storeCatalog);
     if (input.email) {
@@ -480,6 +552,13 @@ export class CustomersWriteService {
         hasPortalAccess: input.hasPortalAccess ?? false,
       },
     });
+    await this.audit.record({
+      actorId,
+      entity: 'Customer',
+      entityId: created.id,
+      action: 'create',
+      after: customerAuditSnapshot(created),
+    });
     return { id: created.id };
   }
 
@@ -488,6 +567,7 @@ export class CustomersWriteService {
     id: string,
     input: Partial<CustomerInput>,
     storeCatalog: boolean,
+    actorId: string,
   ): Promise<{ id: string }> {
     const existing = await this.prisma.customer.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Cliente inexistente');
@@ -499,7 +579,7 @@ export class CustomersWriteService {
       });
       if (conflict) throw new ConflictException('Ya existe un cliente con ese email');
     }
-    await this.prisma.customer.update({
+    const updated = await this.prisma.customer.update({
       where: { id },
       data: {
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
@@ -520,11 +600,24 @@ export class CustomersWriteService {
         ...(input.hasPortalAccess !== undefined ? { hasPortalAccess: input.hasPortalAccess } : {}),
       },
     });
+    // La ficha manda todos sus campos al guardar: queda solo lo que cambió.
+    const changes = auditChanges(customerAuditSnapshot(existing), customerAuditSnapshot(updated), [
+      'name',
+    ]);
+    if (changes) {
+      await this.audit.record({
+        actorId,
+        entity: 'Customer',
+        entityId: id,
+        action: 'update',
+        ...changes,
+      });
+    }
     return { id };
   }
 
   /** Con cotizaciones no se borra: queda inactivo y lo dice (F27·4). */
-  async remove(id: string): Promise<RemovalResultDto> {
+  async remove(id: string, actorId: string): Promise<RemovalResultDto> {
     const c = await this.prisma.customer.findUnique({
       where: { id },
       include: { _count: { select: { quotes: true } } },
@@ -534,9 +627,25 @@ export class CustomersWriteService {
     // Si tiene cotizaciones históricas → soft delete (preserva snapshots).
     if (c._count.quotes > 0) {
       await this.prisma.customer.update({ where: { id }, data: { isActive: false } });
+      await this.audit.record({
+        actorId,
+        entity: 'Customer',
+        entityId: id,
+        action: 'deactivate',
+        before: { name: c.name, isActive: c.isActive },
+        after: { name: c.name, isActive: false },
+      });
       return { outcome: 'deactivated' };
     }
     await this.prisma.customer.delete({ where: { id } });
+    await this.audit.record({
+      actorId,
+      entity: 'Customer',
+      entityId: id,
+      action: 'delete',
+      before: customerAuditSnapshot(c),
+      after: null,
+    });
     return { outcome: 'deleted' };
   }
 
@@ -545,6 +654,7 @@ export class CustomersWriteService {
   async upsertCommitment(
     customerId: string,
     input: CategoryCommitmentInput,
+    actorId: string,
   ): Promise<{ id: string }> {
     const customer = await this.prisma.customer.findUnique({ where: { id: customerId } });
     if (!customer) throw new NotFoundException('Cliente inexistente');
@@ -575,6 +685,9 @@ export class CustomersWriteService {
     const minTierQty = isWholesale ? (input.minTierQty ?? null) : null;
     const monthlyCommitmentQty = isWholesale ? (input.monthlyCommitmentQty ?? null) : null;
 
+    const previous = await this.prisma.customerCategoryCommitment.findUnique({
+      where: { customerId_categoryId: { customerId, categoryId: input.categoryId } },
+    });
     const row = await this.prisma.customerCategoryCommitment.upsert({
       where: { customerId_categoryId: { customerId, categoryId: input.categoryId } },
       create: {
@@ -598,31 +711,62 @@ export class CustomersWriteService {
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
       },
     });
+    const names = { customer: customer.name, category: category.name };
+    const after = commitmentAuditSnapshot(row, names);
+    if (!previous) {
+      await this.audit.record({
+        actorId,
+        entity: 'CustomerCategoryCommitment',
+        entityId: row.id,
+        action: 'create',
+        after,
+      });
+    } else {
+      const changes = auditChanges(commitmentAuditSnapshot(previous, names), after, [
+        'customer',
+        'category',
+      ]);
+      if (changes) {
+        await this.audit.record({
+          actorId,
+          entity: 'CustomerCategoryCommitment',
+          entityId: row.id,
+          action: 'update',
+          ...changes,
+        });
+      }
+    }
     return { id: row.id };
   }
 
-  async removeCommitment(customerId: string, commitmentId: string): Promise<void> {
-    const row = await this.prisma.customerCategoryCommitment.findUnique({
-      where: { id: commitmentId },
-    });
-    if (!row || row.customerId !== customerId) {
-      throw new NotFoundException('Compromiso inexistente');
-    }
+  async removeCommitment(customerId: string, commitmentId: string, actorId: string): Promise<void> {
+    const row = await this.findCommitment(customerId, commitmentId);
     await this.prisma.customerCategoryCommitment.delete({ where: { id: commitmentId } });
+    await this.audit.record({
+      actorId,
+      entity: 'CustomerCategoryCommitment',
+      entityId: commitmentId,
+      action: 'delete',
+      before: commitmentAuditSnapshot(row, {
+        customer: row.customer.name,
+        category: row.category.name,
+      }),
+      after: null,
+    });
   }
 
-  /** Cambia el estado de suspensión manual de un commitment (admin only). */
+  /**
+   * Suspende o reactiva a mano el mayoreo de una categoría de un cliente. Queda
+   * en la auditoría como `suspend` o `reactivate`, con quién lo hizo (F27·8); la
+   * suspensión del cierre mensual es `auto-suspend`, del sistema.
+   */
   async toggleSuspension(
     customerId: string,
     commitmentId: string,
     suspend: boolean,
+    actorId: string,
   ): Promise<{ id: string; isWholesaleSuspended: boolean }> {
-    const row = await this.prisma.customerCategoryCommitment.findUnique({
-      where: { id: commitmentId },
-    });
-    if (!row || row.customerId !== customerId) {
-      throw new NotFoundException('Compromiso inexistente');
-    }
+    const row = await this.findCommitment(customerId, commitmentId);
 
     const updated = await this.prisma.customerCategoryCommitment.update({
       where: { id: commitmentId },
@@ -638,18 +782,52 @@ export class CustomersWriteService {
             suspendedAt: null,
           },
     });
+    const suspension = (c: CustomerCategoryCommitment): AuditSnapshot => ({
+      customer: row.customer.name,
+      category: row.category.name,
+      isWholesaleSuspended: c.isWholesaleSuspended,
+      suspensionReason: c.suspensionReason,
+      suspendedAt: c.suspendedAt?.toISOString() ?? null,
+    });
+    await this.audit.record({
+      actorId,
+      entity: 'CustomerCategoryCommitment',
+      entityId: commitmentId,
+      action: suspend ? 'suspend' : 'reactivate',
+      before: suspension(row),
+      after: suspension(updated),
+    });
     return { id: updated.id, isWholesaleSuspended: updated.isWholesaleSuspended };
+  }
+
+  /** Un compromiso de ese cliente, con los nombres para la auditoría; 404 si no es suyo. */
+  private async findCommitment(customerId: string, commitmentId: string) {
+    const row = await this.prisma.customerCategoryCommitment.findUnique({
+      where: { id: commitmentId },
+      include: { customer: { select: { name: true } }, category: { select: { name: true } } },
+    });
+    if (!row || row.customerId !== customerId) {
+      throw new NotFoundException('Compromiso inexistente');
+    }
+    return row;
   }
 
   // ---- Productos asignados (SPECIAL) ----
 
-  async upsertProduct(customerId: string, input: CustomerProductInput): Promise<void> {
+  async upsertProduct(
+    customerId: string,
+    input: CustomerProductInput,
+    actorId: string,
+  ): Promise<void> {
     const customer = await this.prisma.customer.findUnique({ where: { id: customerId } });
     if (!customer) throw new NotFoundException('Cliente inexistente');
     const product = await this.prisma.product.findUnique({ where: { id: input.productId } });
     if (!product) throw new BadRequestException('Producto inexistente');
 
-    await this.prisma.customerProduct.upsert({
+    const previous = await this.prisma.customerProduct.findUnique({
+      where: { customerId_productId: { customerId, productId: input.productId } },
+    });
+    const row = await this.prisma.customerProduct.upsert({
       where: {
         customerId_productId: { customerId, productId: input.productId },
       },
@@ -664,15 +842,53 @@ export class CustomersWriteService {
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
       },
     });
+    const names = { customer: customer.name, product: product.name };
+    const entityId = `${customerId}:${input.productId}`;
+    const after = customerProductAuditSnapshot(row, names);
+    if (!previous) {
+      await this.audit.record({
+        actorId,
+        entity: 'CustomerProduct',
+        entityId,
+        action: 'create',
+        after,
+      });
+      return;
+    }
+    const changes = auditChanges(customerProductAuditSnapshot(previous, names), after, [
+      'customer',
+      'product',
+    ]);
+    if (changes) {
+      await this.audit.record({
+        actorId,
+        entity: 'CustomerProduct',
+        entityId,
+        action: 'update',
+        ...changes,
+      });
+    }
   }
 
-  async removeProduct(customerId: string, productId: string): Promise<void> {
+  async removeProduct(customerId: string, productId: string, actorId: string): Promise<void> {
     const row = await this.prisma.customerProduct.findUnique({
       where: { customerId_productId: { customerId, productId } },
+      include: { customer: { select: { name: true } }, product: { select: { name: true } } },
     });
     if (!row) throw new NotFoundException('Producto no asignado a este cliente');
     await this.prisma.customerProduct.delete({
       where: { customerId_productId: { customerId, productId } },
+    });
+    await this.audit.record({
+      actorId,
+      entity: 'CustomerProduct',
+      entityId: `${customerId}:${productId}`,
+      action: 'delete',
+      before: customerProductAuditSnapshot(row, {
+        customer: row.customer.name,
+        product: row.product.name,
+      }),
+      after: null,
     });
   }
 }

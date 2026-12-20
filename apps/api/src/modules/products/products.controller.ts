@@ -25,10 +25,10 @@ import { CostingService } from '../costing/costing.service';
 import { pricesWithoutMargins } from '../pricing/margins';
 import { withoutNoInvoicePrices } from '../pricing/no-invoice';
 import { PricingService } from '../pricing/pricing.service';
-import { ProductsService } from './products.service';
+import { PRODUCT_NOTES_PERMISSION, ProductsService } from './products.service';
 
 /** Las notas internas del producto solo las ven/editan usuarios admin. */
-const NOTES_PERMISSION = 'parameter:write';
+const NOTES_PERMISSION = PRODUCT_NOTES_PERMISSION;
 
 // Cuando una pieza impresa está cargada, todos sus campos son obligatorios:
 // nombre no vacío, gramos > 0, tiempo > 0 y filamento default asignado.
@@ -148,6 +148,7 @@ export class ProductsController {
     const canNotes = user.permissions.includes(NOTES_PERMISSION);
     return this.products.create(
       { ...body, notes: canNotes ? (body.notes ?? null) : null },
+      user.sub,
       canNotes,
     );
   }
@@ -166,6 +167,7 @@ export class ProductsController {
     return this.products.update(
       id,
       { ...body, notes: canNotes ? (body.notes ?? null) : undefined },
+      user.sub,
       canNotes,
     );
   }
@@ -180,14 +182,19 @@ export class ProductsController {
     @Body(ZodValidation(activeSchema)) body: z.infer<typeof activeSchema>,
     @CurrentUser() user: AccessPayload,
   ) {
-    return this.products.setActive(id, body.isActive, user.permissions.includes(NOTES_PERMISSION));
+    return this.products.setActive(
+      id,
+      body.isActive,
+      user.sub,
+      user.permissions.includes(NOTES_PERMISSION),
+    );
   }
 
   @Permissions('product:write')
   @AffectsPrices('Producto archivado')
   @Delete(':id')
   @HttpCode(204)
-  async remove(@Param('id') id: string): Promise<void> {
-    await this.products.remove(id);
+  async remove(@Param('id') id: string, @CurrentUser() user: AccessPayload): Promise<void> {
+    await this.products.remove(id, user.sub);
   }
 }
