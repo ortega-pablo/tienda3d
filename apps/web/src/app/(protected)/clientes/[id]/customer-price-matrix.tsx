@@ -7,14 +7,16 @@ import { handleApiError } from '@/lib/handle-error';
 import { formatMoney, formatNumber } from '@/lib/format';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
+import { useHasPermission } from '@/components/user-provider';
 import type { CustomerWithRelations, ProductSummaryDto } from '../types';
 
+/** El markup y la ganancia llegan solo con "Ver costos y márgenes" (F25·7). */
 interface PriceLine {
-  markupPct: number;
+  markupPct?: number;
   commissionPct: number;
   taxBurdenPct: number;
   finalPrice: number;
-  profit: number;
+  profit?: number;
   missingCommission: boolean;
 }
 
@@ -34,11 +36,12 @@ interface ChannelBlock {
   needsConfig: boolean;
 }
 
+/** El costo, la ganancia y el markup llegan solo con "Ver costos y márgenes" (F25·7). */
 interface PricesResponse {
-  fabricationPrice: number;
-  totalCost: number;
-  profitPerUnit: number;
-  targetMarkupPct: number;
+  fabricationPrice?: number;
+  totalCost?: number;
+  profitPerUnit?: number;
+  targetMarkupPct?: number;
   channels: ChannelBlock[];
 }
 
@@ -72,6 +75,8 @@ export function CustomerPriceMatrix({
     return products.filter((p) => p.isActive);
   }, [customer, products]);
 
+  // El costo, la ganancia y el markup piden "Ver costos y márgenes" (F25·7).
+  const canSeeMargins = useHasPermission()('pricing:margins:read');
   const [productId, setProductId] = useState<string>('');
   const [prices, setPrices] = useState<PricesResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -139,39 +144,41 @@ export function CustomerPriceMatrix({
         )}
         {!loading && prices && (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-baseline gap-4 text-sm">
-              <span>
-                <span className="text-muted-foreground">Fabricación:</span>{' '}
-                <span className="font-mono">{formatMoney(prices.fabricationPrice)}</span>
-              </span>
-              <span>
-                <span className="text-muted-foreground">Costo total:</span>{' '}
-                <span className="font-mono">{formatMoney(prices.totalCost)}</span>
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1">
-                <Coins className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300" />
-                <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                  Ganancia base:
+            {canSeeMargins && (
+              <div className="flex flex-wrap items-baseline gap-4 text-sm">
+                <span>
+                  <span className="text-muted-foreground">Fabricación:</span>{' '}
+                  <span className="font-mono">{formatMoney(prices.fabricationPrice ?? 0)}</span>
                 </span>
-                <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
-                  {formatMoney(prices.profitPerUnit)}
+                <span>
+                  <span className="text-muted-foreground">Costo total:</span>{' '}
+                  <span className="font-mono">{formatMoney(prices.totalCost ?? 0)}</span>
                 </span>
-                <span className="text-xs text-muted-foreground">
-                  (markup {formatNumber(prices.targetMarkupPct)}%)
+                <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-1">
+                  <Coins className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300" />
+                  <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                    Ganancia base:
+                  </span>
+                  <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                    {formatMoney(prices.profitPerUnit ?? 0)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    (markup {formatNumber(prices.targetMarkupPct ?? 0)}%)
+                  </span>
                 </span>
-              </span>
-            </div>
+              </div>
+            )}
 
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b text-left text-xs uppercase tracking-wider text-muted-foreground">
                   <th className="py-2 pr-4 font-medium">Canal</th>
                   <th className="py-2 pr-4 font-medium">Escala</th>
-                  <th className="py-2 pr-4 font-medium">Markup</th>
+                  {canSeeMargins && <th className="py-2 pr-4 font-medium">Markup</th>}
                   <th className="py-2 pr-4 font-medium">Comisión</th>
                   <th className="py-2 pr-4 font-medium">Régimen</th>
                   <th className="py-2 pr-4 font-medium">Precio</th>
-                  <th className="py-2 pr-4 font-medium">Ganancia</th>
+                  {canSeeMargins && <th className="py-2 pr-4 font-medium">Ganancia</th>}
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -184,6 +191,7 @@ export function CustomerPriceMatrix({
                         channel={c.channelName}
                         tierLabel="Base"
                         line={c.base}
+                        margins={canSeeMargins}
                       />,
                     );
                   }
@@ -195,6 +203,7 @@ export function CustomerPriceMatrix({
                         channel={c.channelName}
                         tierLabel={range}
                         line={t.line}
+                        margins={canSeeMargins}
                       />,
                     );
                   }
@@ -213,24 +222,29 @@ function PriceRow({
   channel,
   tierLabel,
   line,
+  margins,
 }: {
   channel: string;
   tierLabel: string;
   line: PriceLine;
+  /** Con "Ver costos y márgenes" (F25·7): las columnas Markup y Ganancia. */
+  margins: boolean;
 }) {
   return (
     <tr>
       <td className="py-2 pr-4 font-medium">{channel}</td>
       <td className="py-2 pr-4 text-xs">{tierLabel}</td>
-      <td className="py-2 pr-4 font-mono">{formatNumber(line.markupPct)}%</td>
+      {margins && <td className="py-2 pr-4 font-mono">{formatNumber(line.markupPct ?? 0)}%</td>}
       <td className="py-2 pr-4 font-mono">{formatNumber(line.commissionPct)}%</td>
       <td className="py-2 pr-4 font-mono text-muted-foreground">
         {formatNumber(line.taxBurdenPct)}%
       </td>
       <td className="py-2 pr-4 font-mono font-semibold">{formatMoney(line.finalPrice)}</td>
-      <td className="py-2 pr-4 font-mono font-semibold text-emerald-700 dark:text-emerald-300">
-        {formatMoney(line.profit)}
-      </td>
+      {margins && (
+        <td className="py-2 pr-4 font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+          {formatMoney(line.profit ?? 0)}
+        </td>
+      )}
     </tr>
   );
 }

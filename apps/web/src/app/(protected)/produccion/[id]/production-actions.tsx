@@ -19,7 +19,8 @@ export interface ProductionDto {
   productName: string;
   quantity: number;
   status: ProductionStatus;
-  totalCostSnapshot: number;
+  /** Solo con "Ver costos y márgenes" (F25·7). */
+  totalCostSnapshot?: number;
   filamentOverrides: Record<string, string> | null;
   startedAt: string | null;
   finishedAt: string | null;

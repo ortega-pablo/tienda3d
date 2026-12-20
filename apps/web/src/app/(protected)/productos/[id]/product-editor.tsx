@@ -281,6 +281,8 @@ export function ProductEditor({
   // Notas internas: solo usuarios administrativos las ven/editan (mismo gate
   // que el backend). El valor solo llega en el DTO si el usuario tiene permiso.
   const canSeeNotes = can('parameter:write');
+  // El costeo pide "Ver costos y márgenes" (F25·7): sin él, no hay panel de costo.
+  const canSeeCost = can('pricing:margins:read');
   const router = useRouter();
   const initialFormState = useMemo(
     () => buildInitialState(product, availableChannels),
@@ -498,8 +500,10 @@ export function ProductEditor({
             ? await api<ProductDto>('/products', { method: 'POST', body: payload })
             : await api<ProductDto>(`/products/${product!.id}`, { method: 'PUT', body: payload });
         // Always re-fetch the cost after save so the panel reflects persisted state.
-        const fresh = await api<CostingResult>(`/products/${result.id}/cost`).catch(() => null);
-        setCost(fresh);
+        if (canSeeCost) {
+          const fresh = await api<CostingResult>(`/products/${result.id}/cost`).catch(() => null);
+          setCost(fresh);
+        }
         if (mode === 'create') router.replace(`/productos/${result.id}`);
         else router.refresh();
       },
@@ -511,7 +515,7 @@ export function ProductEditor({
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <div className="space-y-4 lg:col-span-2">
+      <div className={`space-y-4 ${canSeeCost ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
         {canWrite && (
           <div className="flex justify-end gap-2">
             {mode === 'edit' && !editMode.editing ? (
@@ -904,7 +908,7 @@ export function ProductEditor({
         </fieldset>
       </div>
 
-      <CostPanel cost={cost} mode={mode} />
+      {canSeeCost && <CostPanel cost={cost} mode={mode} />}
     </div>
   );
 }

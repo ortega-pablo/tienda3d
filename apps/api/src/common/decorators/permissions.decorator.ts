@@ -10,9 +10,12 @@ export const Permissions = (...keys: string[]): MethodDecorator & ClassDecorator
   SetMetadata(PERMISSIONS_KEY, keys);
 
 /**
- * "Ver costos y márgenes" (F25·2, D26): el desglose de cada cotización y el
- * markup y la ganancia del catálogo de un cliente. No cierra una ruta entera:
- * los controllers lo miran para decidir qué devuelven. De entrada lo tiene
+ * "Ver costos y márgenes" (F25·2 y F25·7, D26): el costo, la ganancia y el
+ * markup, donde aparezcan. Casi siempre no cierra una ruta entera: los
+ * controllers lo miran para decidir qué devuelven (el detalle y la vista previa
+ * de una cotización, los precios de un producto y de un cliente, el catálogo de
+ * un cliente, las órdenes de producción y el tablero). Cierra las que son todo
+ * costo: el costeo de un producto y de una pieza a medida. De entrada lo tiene
  * solo el admin.
  */
 export const MARGINS_PERMISSION = 'pricing:margins:read';

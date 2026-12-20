@@ -35,6 +35,11 @@ import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
 import { CostingService } from '../costing/costing.service';
 import { PdfService } from './pdf.service';
+import {
+  keychainMatrixWithoutMargins,
+  previewWithoutMargins,
+  quoteWithoutMargins,
+} from './quote-margins';
 import { QuotesService } from './quotes.service';
 
 /**
@@ -59,6 +64,13 @@ void _typeMatchesPrisma;
 
 /** Si quien pide puede cotizar sin factura y ver esos precios (F25·3, D27). */
 const canNoInvoice = (user: AccessPayload) => user.permissions.includes(NO_INVOICE_PERMISSION);
+
+/**
+ * Si quien pide puede ver el costo, la ganancia y el markup (F25·7, D26): sin
+ * "Ver costos y márgenes", las cotizaciones y sus vistas previas llegan solo
+ * con los precios.
+ */
+const canSeeMargins = (user: AccessPayload) => user.permissions.includes(MARGINS_PERMISSION);
 
 @UseGuards(PermissionsGuard)
 @Controller('quotes')
@@ -89,8 +101,11 @@ export class QuotesController {
   @Get(':id')
   async get(@Param('id') id: string, @CurrentUser() user: AccessPayload) {
     await this.quotes.assertVisible(id, canNoInvoice(user));
-    // El desglose del cálculo sale solo con "Ver costos y márgenes" (F25·2).
-    return this.quotes.get(id, user.permissions.includes(MARGINS_PERMISSION));
+    // El desglose del cálculo (F25·2), el costo, la ganancia y el markup de
+    // cada renglón (F25·7) salen solo con "Ver costos y márgenes".
+    const margins = canSeeMargins(user);
+    const quote = await this.quotes.get(id, margins);
+    return margins ? quote : quoteWithoutMargins(quote);
   }
 
   @Permissions('quote:create')
@@ -102,7 +117,11 @@ export class QuotesController {
     await this.quotes.assertCanQuoteWith(body.channelId, canNoInvoice(user));
     // customerName puede venir vacío si vino customerId; el service completa
     // del Customer. Si no hay ninguno de los dos, falla en el service.
-    return this.quotes.create({ ...body, customerName: body.customerName ?? '' }, user.sub);
+    const quote = await this.quotes.create(
+      { ...body, customerName: body.customerName ?? '' },
+      user.sub,
+    );
+    return canSeeMargins(user) ? quote : quoteWithoutMargins(quote);
   }
 
   @Permissions('quote:create')
@@ -112,10 +131,16 @@ export class QuotesController {
     @CurrentUser() user: AccessPayload,
   ) {
     await this.quotes.assertCanQuoteWith(body.channelId, canNoInvoice(user));
-    return this.quotes.previewItem(body.item, body.channelId, body.customerId ?? null);
+    const preview = await this.quotes.previewItem(
+      body.item,
+      body.channelId,
+      body.customerId ?? null,
+    );
+    return canSeeMargins(user) ? preview : previewWithoutMargins(preview);
   }
 
-  @Permissions('quote:create')
+  /** El costeo de una pieza a medida: todo es costo, así que pide el permiso (F25·7). */
+  @Permissions('quote:create', MARGINS_PERMISSION)
   @Post('adhoc-cost')
   adhocCost(@Body(ZodValidation(adhocCostSchema)) body: z.infer<typeof adhocCostSchema>) {
     return this.costing.forAdhoc(body.payload);
@@ -134,7 +159,9 @@ export class QuotesController {
     @CurrentUser() user: AccessPayload,
   ) {
     await this.quotes.assertCanQuoteWith(body.channelId, canNoInvoice(user));
-    return this.quotes.keychainMatrix(body);
+    const matrix = await this.quotes.keychainMatrix(body);
+    // El markup de cada escala sale solo con "Ver costos y márgenes" (F25·7).
+    return canSeeMargins(user) ? matrix : keychainMatrixWithoutMargins(matrix);
   }
 
   // Cambiar el estado NO es una lectura: pasar a ACCEPTED dispara la imputación
@@ -148,7 +175,8 @@ export class QuotesController {
     @CurrentUser() user: AccessPayload,
   ) {
     await this.quotes.assertVisible(id, canNoInvoice(user));
-    return this.quotes.setStatus(id, body.status, user.sub, body.rejectionNote);
+    const quote = await this.quotes.setStatus(id, body.status, user.sub, body.rejectionNote);
+    return canSeeMargins(user) ? quote : quoteWithoutMargins(quote);
   }
 
   @Permissions('quote:create')

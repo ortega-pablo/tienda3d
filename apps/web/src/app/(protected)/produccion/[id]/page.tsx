@@ -9,9 +9,9 @@ import { ProductionActions, type ProductionDto } from './production-actions';
 
 interface PricesShape {
   /** baseMarkupPct efectivo de la categoría del producto. */
-  targetMarkupPct: number;
+  targetMarkupPct?: number;
   /** Profit por unidad usando ese markup base — el endpoint ya lo calcula. */
-  profitPerUnit: number;
+  profitPerUnit?: number;
 }
 
 export default async function ProductionDetailPage({
@@ -19,7 +19,9 @@ export default async function ProductionDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requirePermission('production:read');
+  const user = await requirePermission('production:read');
+  // El costo y la ganancia estimada piden "Ver costos y márgenes" (F25·7).
+  const canSeeMargins = user.permissions.includes('pricing:margins:read');
   const { id } = await params;
 
   let order: ProductionDto;
@@ -37,9 +39,9 @@ export default async function ProductionDetailPage({
   // mostramos un estimado live para la planificación.
   // Sólo se usan datos de /prices: el fetch de /cost quedó muerto al dejar de
   // mostrarse el precio de fabricación, y costaba un request por render.
-  const prices = await api<PricesShape>(`/products/${order.productId}/prices`).catch(
-    () => null,
-  );
+  const prices = canSeeMargins
+    ? await api<PricesShape>(`/products/${order.productId}/prices`).catch(() => null)
+    : null;
   const markupPct = prices?.targetMarkupPct ?? null;
   const profitPerUnit = prices?.profitPerUnit ?? null;
   const profitTotal = profitPerUnit != null ? profitPerUnit * order.quantity : null;
@@ -114,16 +116,18 @@ export default async function ProductionDetailPage({
             <CardTitle>Resumen</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <Row label="Costo total snapshot" value={formatMoney(order.totalCostSnapshot)} />
+            {order.totalCostSnapshot != null && (
+              <Row label="Costo total snapshot" value={formatMoney(order.totalCostSnapshot)} />
+            )}
             <Row label="Cantidad" value={formatNumber(order.quantity, 0)} />
-            <Row
-              label="Costo unitario"
-              value={
-                order.quantity > 0
-                  ? formatMoney(order.totalCostSnapshot / order.quantity)
-                  : '—'
-              }
-            />
+            {order.totalCostSnapshot != null && (
+              <Row
+                label="Costo unitario"
+                value={
+                  order.quantity > 0 ? formatMoney(order.totalCostSnapshot / order.quantity) : '—'
+                }
+              />
+            )}
 
             {profitTotal != null && profitPerUnit != null && (
               <div
@@ -147,9 +151,7 @@ export default async function ProductionDetailPage({
               </div>
             )}
             <Row label="Creada" value={formatDateTime(order.createdAt)} />
-            {order.startedAt && (
-              <Row label="Iniciada" value={formatDateTime(order.startedAt)} />
-            )}
+            {order.startedAt && <Row label="Iniciada" value={formatDateTime(order.startedAt)} />}
             {order.finishedAt && (
               <Row label="Finalizada" value={formatDateTime(order.finishedAt)} />
             )}
