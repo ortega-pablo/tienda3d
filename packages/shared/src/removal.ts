@@ -4,7 +4,8 @@
  *
  * - `deleted`: no tenía historia y se borró.
  * - `deactivated`: tenía historia (movimientos de stock o una receta, precios
- *   cargados, cotizaciones; un cliente, también pedidos de la tienda) y quedó
+ *   cargados, cotizaciones; un cliente, también pedidos o solicitudes de la
+ *   tienda) y quedó
  *   inactivo.
  */
 export type RemovalOutcome = 'deleted' | 'deactivated';

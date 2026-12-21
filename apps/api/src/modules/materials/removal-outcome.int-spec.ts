@@ -23,7 +23,8 @@ import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../..
  * F27·4: borrar un insumo, un proveedor, un canal o un cliente dice qué pasó.
  * Lo que tiene historia no se borra, queda inactivo: un insumo con movimientos
  * de stock o en una receta, un proveedor con precios cargados, un canal o un
- * cliente con cotizaciones, y un cliente con pedidos de la tienda (F27·13). Antes los cuatro `DELETE` contestaban 204 en los dos
+ * cliente con cotizaciones, y un cliente con pedidos o solicitudes de la tienda
+ * (F27·13). Antes los cuatro `DELETE` contestaban 204 en los dos
  * casos y el panel avisaba "eliminado" aunque hubiera quedado inactivo; ahora
  * contestan 200 con `{ outcome: 'deleted' | 'deactivated' }`, y el panel lo
  * repite. Se prueba por HTTP, como lo usa el panel.
@@ -265,6 +266,32 @@ describe('[int] Borrar dice si se eliminó o se desactivó (F27·4)', () => {
       expect(await auditOf(sinHistoria.id)).toEqual([
         expect.objectContaining({ action: 'delete', after: null }),
       ]);
+    });
+
+    // D48 ampliada: una solicitud de personalización de la tienda también es
+    // historia, aunque no haya llegado a cotización.
+    it('uno con solo una solicitud de la tienda se desactiva y conserva la solicitud', async () => {
+      const cliente = await prisma.customer.create({
+        data: { name: 'Bruno Web', email: 'bruno@example.com', source: CustomerSource.WEB },
+      });
+      const solicitud = await prisma.webQuoteRequest.create({
+        data: {
+          externalId: 'sitio-solicitud-1',
+          customerId: cliente.id,
+          name: 'Bruno Web',
+          email: 'bruno@example.com',
+          idea: 'Un soporte para el celular',
+          requestedAt: new Date('2026-12-01T15:00:00Z'),
+        },
+      });
+
+      expect(await outcomeOf(`/customers/${cliente.id}`)).toEqual({ outcome: 'deactivated' });
+      expect(await prisma.customer.findUniqueOrThrow({ where: { id: cliente.id } })).toMatchObject({
+        isActive: false,
+      });
+      expect(
+        await prisma.webQuoteRequest.findUniqueOrThrow({ where: { id: solicitud.id } }),
+      ).toMatchObject({ customerId: cliente.id });
     });
   });
 

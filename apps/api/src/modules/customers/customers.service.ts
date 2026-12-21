@@ -617,19 +617,20 @@ export class CustomersWriteService {
   }
 
   /**
-   * Con cotizaciones o pedidos de la tienda no se borra: queda inactivo y lo
-   * dice (F27·4). Un pedido web cuenta como historia igual que una cotización
-   * (D48): la base no deja borrar un cliente con pedidos.
+   * Con cotizaciones, pedidos o solicitudes de la tienda no se borra: queda
+   * inactivo y lo dice (F27·4). Un pedido web y una solicitud de personalización
+   * cuentan como historia igual que una cotización (D48): la base no deja borrar
+   * un cliente que los tiene.
    */
   async remove(id: string, actorId: string): Promise<RemovalResultDto> {
     const c = await this.prisma.customer.findUnique({
       where: { id },
-      include: { _count: { select: { quotes: true, webOrders: true } } },
+      include: { _count: { select: { quotes: true, webOrders: true, webQuoteRequests: true } } },
     });
     if (!c) throw new NotFoundException('Cliente inexistente');
 
-    // Con historia → soft delete (preserva snapshots y pedidos).
-    if (c._count.quotes > 0 || c._count.webOrders > 0) {
+    // Con historia → soft delete (preserva snapshots, pedidos y solicitudes).
+    if (c._count.quotes > 0 || c._count.webOrders > 0 || c._count.webQuoteRequests > 0) {
       await this.prisma.customer.update({ where: { id }, data: { isActive: false } });
       await this.audit.record({
         actorId,
