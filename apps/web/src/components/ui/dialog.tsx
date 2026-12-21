@@ -17,11 +17,16 @@ export interface DialogProps {
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/** Los campos donde se escribe o se elige: al abrir, el foco va al primero. */
+const FIELDS =
+  'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])';
 
 /**
  * Modal para formularios (alta y edición en diálogo). Mismo estilo que
  * `ConfirmDialog`, que queda por encima si se abre desde acá. Cierra con
  * Escape o tocando afuera, enfoca el primer campo y devuelve el foco al cerrar.
+ * El foco se acomoda solo al abrir y al cerrar: `onOpenChange` puede llegar
+ * nueva en cada render sin sacar el cursor del campo (F27·15).
  */
 export function Dialog({
   open,
@@ -33,15 +38,32 @@ export function Dialog({
   children,
 }: DialogProps) {
   const panelRef = React.useRef<HTMLDivElement>(null);
+  const closeRef = React.useRef<HTMLButtonElement>(null);
   const titleId = React.useId();
   const descriptionId = React.useId();
+  // La última `onOpenChange`, para el Escape. El efecto de abajo no depende de
+  // ella: con una función nueva en cada render (la del reembolso), cada tecla
+  // lo volvía a correr y el foco saltaba del campo al primer botón.
+  const onOpenChangeRef = React.useRef(onOpenChange);
+  React.useLayoutEffect(() => {
+    onOpenChangeRef.current = onOpenChange;
+  });
 
   React.useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
-    const t = setTimeout(() => panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus(), 0);
+    // Al primer campo; sin campos, a lo primero que no sea la cruz de cerrar.
+    const t = setTimeout(() => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      const target =
+        panel.querySelector<HTMLElement>(FIELDS) ??
+        [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].find((el) => el !== closeRef.current) ??
+        closeRef.current;
+      target?.focus();
+    }, 0);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onOpenChange(false);
+      if (e.key === 'Escape') onOpenChangeRef.current(false);
       // El Tab no se escapa del diálogo.
       if (e.key === 'Tab' && panelRef.current) {
         const items = [...panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
@@ -66,7 +88,7 @@ export function Dialog({
       document.body.style.overflow = overflow;
       previous?.focus();
     };
-  }, [open, onOpenChange]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -100,6 +122,7 @@ export function Dialog({
             )}
           </div>
           <button
+            ref={closeRef}
             type="button"
             aria-label="Cerrar"
             onClick={() => onOpenChange(false)}

@@ -72,14 +72,12 @@ export function RolesManager({
   const [renaming, setRenaming] = useState<Renaming | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
 
-  // Estable: `Dialog` vuelve a enfocar cada vez que cambia esta función, y una
-  // nueva en cada tecla sacaría el cursor del campo.
   const closeRename = useCallback((open: boolean) => {
     if (!open) setRenaming(null);
   }, []);
 
-  // `Dialog` enfoca su primer botón al abrir; esto corre después y deja el
-  // nombre seleccionado, listo para escribir el nuevo.
+  // `Dialog` enfoca el nombre al abrir; esto corre después y lo deja
+  // seleccionado, listo para escribir el nuevo.
   const renamingId = renaming?.role.id;
   useEffect(() => {
     if (!renamingId) return;
