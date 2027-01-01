@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CustomerType } from '@prisma/client';
-import type { RemovalResultDto } from '@tienda3d/shared';
+import { emailSchema, type RemovalResultDto } from '@tienda3d/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
@@ -51,7 +51,7 @@ const listQuerySchema = z.object({
 const customerInputSchema = z.object({
   name: z.string().min(1).max(160),
   type: z.nativeEnum(CustomerType).optional(),
-  email: z.string().email().nullable().optional(),
+  email: emailSchema.nullable().optional(),
   phone: z.string().max(60).nullable().optional(),
   taxId: z.string().max(40).nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
