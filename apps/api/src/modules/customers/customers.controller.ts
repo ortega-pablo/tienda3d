@@ -241,7 +241,7 @@ export class CustomersController {
     return forUser(await this.customers.getDetail(id), user);
   }
 
-  // 200 con lo que pasó: con cotizaciones queda inactivo (F27·4).
+  // 200 con lo que pasó: con cotizaciones o pedidos de la tienda queda inactivo (F27·4, D48).
   @Permissions('customer:write')
   @Delete(':id')
   remove(@Param('id') id: string, @CurrentUser() user: AccessPayload): Promise<RemovalResultDto> {

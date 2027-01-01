@@ -104,19 +104,22 @@ export function CustomerEditor({
     const ok = await confirm({
       title: `¿Eliminar el cliente "${customer.name}"?`,
       description:
-        'Si tiene cotizaciones históricas, se desactiva en lugar de eliminarse para preservar los registros.',
+        'Si tiene cotizaciones, o pedidos o solicitudes de la tienda, se desactiva en lugar de eliminarse para preservar los registros.',
       confirmLabel: 'Eliminar',
       variant: 'destructive',
     });
     if (!ok) return;
     try {
-      // Con cotizaciones la API lo desactiva en lugar de borrarlo, y lo dice (F27·4).
+      // Con cotizaciones, o pedidos o solicitudes de la tienda, la API lo desactiva en lugar de
+      // borrarlo, y lo dice (F27·4, D48).
       // En los dos casos se vuelve a la lista, donde uno desactivado dice "Inactivo".
       const { outcome } = await api<RemovalResultDto>(`/customers/${customer.id}`, {
         method: 'DELETE',
       });
       toast.success(
-        outcome === 'deleted' ? 'Cliente eliminado.' : 'Cliente desactivado: tiene cotizaciones.',
+        outcome === 'deleted'
+          ? 'Cliente eliminado.'
+          : 'Cliente desactivado: tiene cotizaciones, o pedidos o solicitudes de la tienda.',
       );
       router.replace('/clientes');
     } catch (err) {
