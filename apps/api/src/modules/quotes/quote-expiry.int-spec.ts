@@ -10,7 +10,13 @@ import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
 import { StorefrontB2bOrdersService } from '@/modules/storefront-integration/storefront-b2b-orders.service';
-import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import {
+  accessTokenWith,
+  listenForTests,
+  seedFixtures,
+  truncateAll,
+  type Fixtures,
+} from '../../../test/harness';
 import { QuoteExpiryService } from './quote-expiry.service';
 import { isValidityOver } from './quote-validity';
 import { QuotesService } from './quotes.service';
@@ -36,7 +42,7 @@ describe('[int] Validez de las cotizaciones', () => {
     app = moduleRef.createNestApplication();
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
     quotes = app.get(QuotesService);
     expiry = app.get(QuoteExpiryService);

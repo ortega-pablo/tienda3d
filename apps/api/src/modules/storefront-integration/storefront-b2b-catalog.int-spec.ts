@@ -12,7 +12,7 @@ import { CustomerCatalogPdfService } from '@/modules/customers/customer-catalog-
 import { CustomerCatalogService } from '@/modules/customers/customer-catalog.service';
 import { CustomerPricingService } from '@/modules/customers/customer-pricing.service';
 import { WebProductsService } from '@/modules/web-catalog/web-products.service';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { listenForTests, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 import { integrationCall } from '../../../test/integration-client';
 
 /**
@@ -31,7 +31,7 @@ describe('[int] Catálogo B2B para la tienda', () => {
     app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 

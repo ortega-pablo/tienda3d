@@ -6,7 +6,7 @@ import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
-import { accessTokenWith, seedFixtures, truncateAll } from '../../../test/harness';
+import { accessTokenWith, listenForTests, seedFixtures, truncateAll } from '../../../test/harness';
 import { StorefrontPaymentsClient, type PaymentsReadiness } from './storefront-payments.client';
 
 /**
@@ -42,7 +42,7 @@ describe('[int] Medios de pago de la tienda', () => {
     app = moduleRef.createNestApplication();
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 

@@ -13,7 +13,7 @@ import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AuthService } from '@/modules/auth/auth.service';
 import { TEST_DATABASE_URL } from '../../../test/db-url';
-import { truncateAll } from '../../../test/harness';
+import { listenForTests, truncateAll } from '../../../test/harness';
 
 const MIGRATION = join(
   __dirname,
@@ -80,7 +80,7 @@ describe('[int] Administración por rol de sistema (F25·1)', () => {
     // Igual que main.ts: la autenticación es un guard global.
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
 
     await truncateAll(prisma);

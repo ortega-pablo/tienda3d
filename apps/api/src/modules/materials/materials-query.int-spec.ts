@@ -6,7 +6,7 @@ import request from 'supertest';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { AppModule } from '@/app.module';
-import { accessTokenWith, truncateAll } from '../../../test/harness';
+import { accessTokenWith, listenForTests, truncateAll } from '../../../test/harness';
 
 /**
  * F2·4: `?activeOnly=false` se leía como `true` (`z.coerce.boolean`), así que
@@ -25,7 +25,7 @@ describe('[int] GET /materials?activeOnly', () => {
     app = moduleRef.createNestApplication();
     // Igual que main.ts: la autenticación es un guard global.
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 

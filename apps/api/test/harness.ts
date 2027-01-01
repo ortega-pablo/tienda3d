@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { INestApplicationContext } from '@nestjs/common';
+import type { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
@@ -29,6 +29,21 @@ export async function bootTestApp(): Promise<{
       await moduleRef.close();
     },
   };
+}
+
+/**
+ * Abre una sola vez, en 127.0.0.1 y en un puerto libre, la app HTTP de una
+ * suite que prueba con supertest (F29·9). Va en el `beforeAll` en lugar de
+ * `app.init()` (`listen` inicializa la app), y el `app.close()` del `afterAll`
+ * cierra el servidor.
+ *
+ * Con la app sin abrir, supertest abre un puerto por pedido con `listen(0)` en
+ * `::` y le pega a 127.0.0.1 en ese número: en macOS ese puerto de IPv4 puede
+ * ser de otro proceso (un contenedor, otro `pnpm verify`) y el pedido da 404 o
+ * 401. `test/supertest-guard.ts` hace fallar el pedido que lo intente.
+ */
+export async function listenForTests(app: INestApplication): Promise<void> {
+  await app.listen(0, '127.0.0.1');
 }
 
 /** Tablas que se limpian entre tests, en orden irrelevante (CASCADE). */

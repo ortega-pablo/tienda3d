@@ -17,7 +17,13 @@ import { generateIntegrationKey } from '@/common/integration-auth/integration-ke
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
 import { CustomerPricingService } from '@/modules/customers/customer-pricing.service';
-import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import {
+  accessTokenWith,
+  listenForTests,
+  seedFixtures,
+  truncateAll,
+  type Fixtures,
+} from '../../../test/harness';
 import { integrationCall } from '../../../test/integration-client';
 
 /**
@@ -40,7 +46,7 @@ describe('[int] Pedidos B2B de la tienda', () => {
     app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 

@@ -9,7 +9,7 @@ import { AppModule } from '@/app.module';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { truncateAll } from '../../../test/harness';
+import { listenForTests, truncateAll } from '../../../test/harness';
 import { REFRESH_COOKIE } from './auth.cookies';
 import { AuthService } from './auth.service';
 
@@ -77,7 +77,7 @@ describe('[int] Un cambio de permisos o una desactivación se aplican al instant
     app.use(cookieParser());
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
     auth = app.get(AuthService);
 
