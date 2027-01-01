@@ -4,24 +4,20 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { z } from 'zod';
 import { Plus } from 'lucide-react';
-import { api, ApiError } from '@/lib/api-client';
+import { PASSWORD_MIN_LENGTH, createUserSchema, type CreateUserInput } from '@tienda3d/shared';
+import { api } from '@/lib/api-client';
+import { handleApiError } from '@/lib/handle-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useHasPermission } from '@/components/user-provider';
 
-const schema = z.object({
-  email: z.string().email(),
-  name: z.string().min(1).max(120),
-  password: z.string().min(8),
-  // Sin rol de entrada (F25·5, D29): antes tomaba el primero por nombre, que
-  // es "admin", y se creaba un admin por descuido.
-  roleId: z.string().min(1, 'Elegí un rol'),
-});
-type FormValues = z.infer<typeof schema>;
-
+/**
+ * "Nuevo usuario": la contraseña que se carga es temporal (F26·8, D50), con la
+ * regla de las demás, y el usuario la cambia en su primer ingreso. El esquema
+ * es el mismo que valida la API (`createUserSchema`), con sus mensajes.
+ */
 export function NewUserDialog({ roles }: { roles: { id: string; name: string }[] }) {
   const can = useHasPermission();
   const router = useRouter();
@@ -32,8 +28,8 @@ export function NewUserDialog({ roles }: { roles: { id: string; name: string }[]
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm<FormValues>({
-    resolver: zodResolver(schema),
+  } = useForm<CreateUserInput>({
+    resolver: zodResolver(createUserSchema),
     defaultValues: { email: '', name: '', password: '', roleId: '' },
   });
 
@@ -47,7 +43,9 @@ export function NewUserDialog({ roles }: { roles: { id: string; name: string }[]
       reset();
       router.refresh();
     } catch (err) {
-      setServerError(err instanceof ApiError ? err.message : 'No se pudo crear el usuario');
+      setServerError(
+        handleApiError(err, { toast: false, fallback: 'No se pudo crear el usuario' }),
+      );
     }
   });
 
@@ -65,7 +63,9 @@ export function NewUserDialog({ roles }: { roles: { id: string; name: string }[]
               <div>
                 <h2 className="text-lg font-semibold">Nuevo usuario</h2>
                 <p className="text-sm text-muted-foreground">
-                  Recibirá la contraseña inicial que cargues acá.
+                  Entra con la contraseña temporal que cargues acá y, en su primer ingreso, el panel
+                  le pide que elija una nueva. Pasásela en persona o por un medio de confianza: el
+                  sistema no manda mails.
                 </p>
               </div>
               <div className="space-y-2">
@@ -79,15 +79,19 @@ export function NewUserDialog({ roles }: { roles: { id: string; name: string }[]
                 {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
               </div>
               <div className="space-y-2">
-                <Label htmlFor="password">Contraseña inicial</Label>
+                <Label htmlFor="password">Contraseña temporal</Label>
                 <Input
                   id="password"
                   type="password"
                   autoComplete="new-password"
                   {...register('password')}
                 />
-                {errors.password && (
+                {errors.password ? (
                   <p className="text-xs text-destructive">{errors.password.message}</p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Al menos {PASSWORD_MIN_LENGTH} caracteres. La cambia al entrar por primera vez.
+                  </p>
                 )}
               </div>
               <div className="space-y-2">
