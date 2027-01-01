@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ChannelKind, InvoiceType, Prisma, TaxMode } from '@prisma/client';
 import type { RemovalResultDto } from '@tienda3d/shared';
+import { notFoundIfMissing } from '@/common/prisma/prisma-errors';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
 import { auditChanges, type AuditSnapshot } from '../audit/audit-changes';
@@ -184,9 +185,10 @@ export class ChannelsService {
       });
       return { outcome: 'deactivated' };
     }
-    await this.prisma.channel.delete({ where: { id } }).catch(() => {
-      throw new NotFoundException('Canal inexistente');
-    });
+    // Solo "no existe" es 404: otro error sale con su motivo (F27·14).
+    await this.prisma.channel
+      .delete({ where: { id } })
+      .catch(notFoundIfMissing('Canal inexistente'));
     await this.audit.record({
       actorId,
       entity: 'Channel',

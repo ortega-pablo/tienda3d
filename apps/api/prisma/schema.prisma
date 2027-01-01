@@ -849,6 +849,21 @@ model CustomerMonthlyVolume {
   @@map("customer_monthly_volumes")
 }
 
+/// Un mes de los compromisos que ya se cerró (F26·7, D49). El cierre mensual
+/// lo guarda en la misma transacción que sus suspensiones y no vuelve a evaluar
+/// un mes que ya está acá, así no re-suspende a quien el admin reactivó a mano.
+/// La fila del mes nuevo en `CustomerMonthlyVolume` no sirve para saberlo:
+/// también la crean las ventas.
+model MonthlyClose {
+  /// Primer día del mes cerrado, con la clave de `CustomerMonthlyVolume.monthStart`.
+  monthStart DateTime  @id
+  /// Cuándo se cerró. Null en los meses cerrados antes de llevar este registro,
+  /// que la migración deduce de los compromisos no cumplidos.
+  closedAt   DateTime?
+
+  @@map("monthly_closes")
+}
+
 // ============================================================
 // Keychain bulk pricing tiers
 // ============================================================

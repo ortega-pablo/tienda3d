@@ -40,6 +40,7 @@ import {
   customerWithoutMargins,
   type CustomerDetail,
 } from './customers.service';
+import { startOfBusinessMonth } from '@/common/utils/date';
 import { queryBoolean } from '@/common/utils/query-boolean';
 
 const listQuerySchema = z.object({
@@ -194,6 +195,8 @@ export class CustomersController {
    * Acepta opcionalmente `?asOf=YYYY-MM-DD` para simular una fecha distinta.
    * Puede suspender el mayoreo de un cliente: pide "Correr el cierre mensual"
    * (F26·6, D33), que de entrada tiene solo el admin, y no `customer:write`.
+   * Un mes cerrado no se vuelve a cerrar (F26·7, D49): la respuesta lo dice con
+   * `alreadyClosed`.
    */
   @Permissions(MONTHLY_CLOSE_PERMISSION)
   @Post('cron/monthly-close')
@@ -202,6 +205,13 @@ export class CustomersController {
     if (Number.isNaN(referenceDate.getTime())) {
       // Error pelado ⇒ el filtro global lo normalizaba a 500; es un 400.
       throw new BadRequestException('asOf debe ser una fecha válida (YYYY-MM-DD).');
+    }
+    // Con un asOf de un mes que no empezó se cerraría el mes en curso, y como un
+    // mes cerrado no se vuelve a cerrar, el cierre de verdad no lo evaluaría.
+    if (startOfBusinessMonth(referenceDate) > startOfBusinessMonth(new Date())) {
+      throw new BadRequestException(
+        'asOf no puede ser de un mes que todavía no empezó: cerraría un mes sin terminar.',
+      );
     }
     return this.cron.runMonthlyClose(referenceDate);
   }
@@ -231,7 +241,7 @@ export class CustomersController {
     return forUser(await this.customers.getDetail(id), user);
   }
 
-  // 200 con lo que pasó: con cotizaciones queda inactivo (F27·4).
+  // 200 con lo que pasó: con cotizaciones o pedidos de la tienda queda inactivo (F27·4, D48).
   @Permissions('customer:write')
   @Delete(':id')
   remove(@Param('id') id: string, @CurrentUser() user: AccessPayload): Promise<RemovalResultDto> {

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { api } from '@/lib/api-client';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { handleApiError } from '@/lib/handle-error';
 import type { MonthlyCloseSummaryDto } from './types';
 
@@ -37,11 +38,20 @@ function previousMonthLabel(now: Date): string {
 
 const units = (n: number) => n.toLocaleString('es-AR');
 
+/** "Se cerró el 1/12/2026 a las 03:00.", o sin la fecha si se cerró antes de guardarla. */
+function closedAtText(closedAt: string | null): string {
+  if (!closedAt) return 'Se cerró antes de que el sistema guardara la fecha de cada cierre.';
+  const time = formatDateTime(closedAt, { hour: '2-digit', minute: '2-digit' });
+  return `Se cerró el ${formatDate(closedAt)} a las ${time}.`;
+}
+
 /**
  * "Correr el cierre mensual" (F26·6, D33): corre a mano el cierre de los
  * compromisos que el sistema hace solo el día 1, para cuando no corrió. Pide
  * confirmación porque puede suspender el mayoreo de un cliente, y al terminar
- * muestra el resumen. La página lo muestra solo con el permiso del cierre.
+ * muestra el resumen. Un mes cerrado no se vuelve a cerrar (F26·7, D49): el
+ * resumen lo dice y cuándo se cerró. La página lo muestra solo con el permiso
+ * del cierre.
  */
 export function MonthlyCloseButton() {
   const router = useRouter();
@@ -60,9 +70,8 @@ export function MonthlyCloseButton() {
             paga el precio público hasta que alguien lo reactive desde su ficha.
           </p>
           <p>
-            El sistema lo corre solo el día 1 de cada mes a las 3. Si ese mes ya se cerró, no
-            duplica nada, pero vuelve a suspender a quien se haya reactivado a mano sin llegar a lo
-            comprometido.
+            El sistema lo corre solo el día 1 de cada mes a las 3. Si ese mes ya se cerró, no lo
+            vuelve a cerrar: no revisa ni suspende a nadie.
           </p>
         </div>
       ),
@@ -96,10 +105,22 @@ export function MonthlyCloseButton() {
         open={summary != null}
         onOpenChange={(o) => !o && setSummary(null)}
         title={summary ? `Cierre de ${monthLabel(new Date(summary.closedMonth))}` : ''}
-        description="El mes quedó cerrado y arrancó el nuevo."
+        description={
+          summary?.alreadyClosed
+            ? 'Ese mes ya estaba cerrado: no se revisó ni se suspendió a nadie.'
+            : 'El mes quedó cerrado y arrancó el nuevo.'
+        }
         footer={<Button onClick={() => setSummary(null)}>Listo</Button>}
       >
-        {summary && (
+        {summary?.alreadyClosed && (
+          <div className="space-y-2 text-sm">
+            <p>{closedAtText(summary.closedAt)}</p>
+            <p className="text-muted-foreground">
+              Quien se reactivó a mano después de ese cierre sigue con el mayoreo.
+            </p>
+          </div>
+        )}
+        {summary && !summary.alreadyClosed && (
           <div className="space-y-4 text-sm">
             <dl className="grid grid-cols-2 gap-3">
               <div className="rounded-md border p-3">

@@ -73,8 +73,10 @@ export class ChannelsController {
     return this.channels.update(id, body, user.sub);
   }
 
-  // 200 con lo que pasó: con cotizaciones queda inactivo (F27·4).
+  // 200 con lo que pasó: con cotizaciones queda inactivo (F27·4). Eliminado o
+  // desactivado, sus precios dejan de valer: el recálculo avisa a la tienda (F27·14).
   @Permissions('channel:write')
+  @AffectsPrices('Canal eliminado o desactivado')
   @Delete(':id')
   remove(@Param('id') id: string, @CurrentUser() user: AccessPayload): Promise<RemovalResultDto> {
     return this.channels.remove(id, user.sub);
