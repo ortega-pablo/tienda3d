@@ -61,6 +61,7 @@ const TABLES = [
   'quote_items',
   'quotes',
   'customer_monthly_volumes',
+  'monthly_closes',
   'customer_category_commitments',
   'customer_products',
   'customers',

@@ -6,7 +6,7 @@ import { bootTestApp, seedFixtures, truncateAll, type Fixtures } from '../../../
 
 /**
  * Cierre mensual contra Postgres real. Cubre F-09 (el desborde de día que hacía
- * cerrar el mes en curso) y la idempotencia que el servicio promete.
+ * cerrar el mes en curso) y que un mes cerrado no se vuelve a cerrar (F26·7, D49).
  */
 describe('[int] Cierre mensual', () => {
   let moduleRef: TestingModule;
@@ -88,13 +88,26 @@ describe('[int] Cierre mensual', () => {
     expect(commitment.isWholesaleSuspended).toBe(false);
   });
 
-  it('es idempotente: correrlo dos veces no duplica nada', async () => {
+  it('correrlo dos veces sobre el mismo mes no evalúa de nuevo ni duplica nada', async () => {
     const first = await cron.runMonthlyClose(new Date('2026-03-15T12:00:00Z'));
     const second = await cron.runMonthlyClose(new Date('2026-03-15T12:00:00Z'));
 
-    expect(first.suspendedCommitments).toBe(1);
-    expect(second.suspendedCommitments).toBe(0); // ya estaba suspendido
-    expect(second.newVolumesCreated).toBe(0); // la fila del mes nuevo ya existe
+    expect(first).toMatchObject({
+      alreadyClosed: false,
+      evaluatedCommitments: 1,
+      suspendedCommitments: 1,
+      newVolumesCreated: 1,
+    });
+    expect(second).toEqual({
+      closedMonth: first.closedMonth,
+      newMonth: first.newMonth,
+      alreadyClosed: true,
+      closedAt: first.closedAt,
+      evaluatedCommitments: 0,
+      suspendedCommitments: 0,
+      newVolumesCreated: 0,
+      actions: [],
+    });
 
     const volumes = await prisma.customerMonthlyVolume.findMany({ where: { customerId } });
     // Una fila por mes: el cerrado (con unfulfilled) y el nuevo.
@@ -104,5 +117,64 @@ describe('[int] Cierre mensual', () => {
       where: { entity: 'CustomerCategoryCommitment', action: 'auto-suspend' },
     });
     expect(audits).toBe(1); // no genera doble audit
+  });
+
+  it('la fila del mes nuevo que crea una venta no da el mes por cerrado', async () => {
+    // Una cotización aceptada en marzo crea la fila de marzo antes del cierre de febrero.
+    await prisma.customerMonthlyVolume.create({
+      data: {
+        customerId,
+        categoryId: fx.categoryId,
+        monthStart: new Date(Date.UTC(2026, 2, 1)),
+        unitsSold: 4,
+      },
+    });
+
+    const summary = await cron.runMonthlyClose(new Date('2026-03-15T12:00:00Z'));
+
+    expect(summary).toMatchObject({
+      alreadyClosed: false,
+      suspendedCommitments: 1,
+      newVolumesCreated: 0,
+    });
+    const march = await prisma.customerMonthlyVolume.findFirstOrThrow({
+      where: { customerId, monthStart: new Date(Date.UTC(2026, 2, 1)) },
+    });
+    expect(Number(march.unitsSold)).toBe(4); // la venta no se pisa
+  });
+
+  it('un mes cerrado no impide cerrar el siguiente', async () => {
+    await cron.runMonthlyClose(new Date('2026-03-15T12:00:00Z'));
+    await prisma.customerCategoryCommitment.updateMany({
+      where: { customerId },
+      data: { isWholesaleSuspended: false, suspensionReason: null, suspendedAt: null },
+    });
+
+    const april = await cron.runMonthlyClose(new Date('2026-04-02T12:00:00Z'));
+
+    expect(april).toMatchObject({
+      closedMonth: '2026-03-01T00:00:00.000Z',
+      alreadyClosed: false,
+      suspendedCommitments: 1,
+    });
+    expect(
+      (await prisma.monthlyClose.findMany({ orderBy: { monthStart: 'asc' } })).map((m) =>
+        m.monthStart.toISOString().slice(0, 7),
+      ),
+    ).toEqual(['2026-02', '2026-03']);
+  });
+
+  it('dos cierres del mismo mes a la vez evalúan una sola vez', async () => {
+    const runs = await Promise.all([
+      cron.runMonthlyClose(new Date('2026-03-15T12:00:00Z')),
+      cron.runMonthlyClose(new Date('2026-03-20T12:00:00Z')),
+    ]);
+
+    expect(runs.map((r) => r.alreadyClosed).sort()).toEqual([false, true]);
+    expect(runs.reduce((n, r) => n + r.suspendedCommitments, 0)).toBe(1);
+    const audits = await prisma.auditLog.count({
+      where: { entity: 'CustomerCategoryCommitment', action: 'auto-suspend' },
+    });
+    expect(audits).toBe(1);
   });
 });
