@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Material, MaterialType, MaterialUnit, Prisma, StockMovementType } from '@prisma/client';
 import type { RemovalResultDto } from '@tienda3d/shared';
+import { notFoundIfMissing } from '@/common/prisma/prisma-errors';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
 import { auditChanges, type AuditSnapshot } from '../audit/audit-changes';
@@ -412,10 +413,11 @@ export class MaterialsService {
       return { outcome: 'deactivated' };
     }
 
-    // Cascade FK handles children rows automatically.
-    await this.prisma.material.delete({ where: { id } }).catch(() => {
-      throw new NotFoundException('Insumo inexistente');
-    });
+    // Cascade FK handles children rows automatically. Solo "no existe" es 404:
+    // otro error sale con su motivo (F27·14).
+    await this.prisma.material
+      .delete({ where: { id } })
+      .catch(notFoundIfMissing('Insumo inexistente'));
     await this.audit.record({
       actorId,
       entity: 'Material',

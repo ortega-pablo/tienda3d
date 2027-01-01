@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Supplier } from '@prisma/client';
 import type { RemovalResultDto } from '@tienda3d/shared';
+import { notFoundIfMissing } from '@/common/prisma/prisma-errors';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { auditChanges, type AuditSnapshot } from '../audit/audit-changes';
 import { AuditService } from '../audit/audit.service';
@@ -128,9 +129,10 @@ export class SuppliersService {
       });
       return { outcome: 'deactivated' };
     }
-    await this.prisma.supplier.delete({ where: { id } }).catch(() => {
-      throw new NotFoundException('Proveedor inexistente');
-    });
+    // Solo "no existe" es 404: otro error sale con su motivo (F27·14).
+    await this.prisma.supplier
+      .delete({ where: { id } })
+      .catch(notFoundIfMissing('Proveedor inexistente'));
     await this.audit.record({
       actorId,
       entity: 'Supplier',

@@ -141,8 +141,11 @@ export class MaterialsController {
     return forUser(await this.materials.update(id, body, user.sub), user);
   }
 
-  // 200 con lo que pasó: con historia queda inactivo (F27·4).
+  // 200 con lo que pasó: con historia queda inactivo (F27·4). Eliminado o
+  // desactivado, un insumo (un color) deja de valer para la tienda: el recálculo
+  // le avisa (F27·14).
   @Permissions('material:write')
+  @AffectsPrices('Insumo eliminado o desactivado')
   @Delete(':id')
   remove(@Param('id') id: string, @CurrentUser() user: AccessPayload): Promise<RemovalResultDto> {
     return this.materials.remove(id, user.sub);
