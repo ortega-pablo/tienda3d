@@ -13,6 +13,7 @@ import {
   GIVE_UP_AFTER_MS,
   OUTBOX_TARGET,
   OutboxDispatcher,
+  RETRY_FIRST_MS,
   retryDelayMs,
   type OutboxTarget,
 } from './outbox-dispatcher.service';
@@ -162,10 +163,46 @@ describe('[int] Outbox de avisos al sitio', () => {
     }
   });
 
-  it('el backoff duplica de 30 s hasta 1 h', () => {
-    expect([1, 2, 3, 4, 7, 8, 20].map(retryDelayMs)).toEqual([
-      30_000, 60_000, 120_000, 240_000, 1_920_000, 3_600_000, 3_600_000,
+  it('el backoff duplica de 2 s hasta 1 h (F29·8)', () => {
+    expect([1, 2, 3, 4, 11, 12, 20].map(retryDelayMs)).toEqual([
+      2_000, 4_000, 8_000, 16_000, 2_048_000, 3_600_000, 3_600_000,
     ]);
+  });
+
+  it('con el sitio reiniciándose, el aviso llega a los pocos segundos de que vuelve, sin esperar el ciclo (F29·8)', async () => {
+    soon.mockRestore();
+    const waitFor = async (check: () => Promise<boolean>, ms: number) => {
+      const deadline = Date.now() + ms;
+      while (!(await check()) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    };
+    try {
+      // El sitio está apagado: el primer intento, a los 300 ms, falla.
+      await saveSettings();
+      const [event] = await prisma.outboxEvent.findMany();
+      const row = () => prisma.outboxEvent.findUniqueOrThrow({ where: { id: event!.id } });
+      await waitFor(async () => (await row()).attempts === 1, 3_000);
+      expect(await row()).toMatchObject({
+        attempts: 1,
+        deliveredAt: null,
+        lastError: 'ECONNREFUSED',
+      });
+
+      // Vuelve. El ciclo de 15 s está apagado en esta suite: lo entrega el
+      // reintento programado, a los 2 s del primero.
+      await storefront.start(storefront.port);
+      const back = Date.now();
+      await waitFor(async () => (await row()).deliveredAt !== null, RETRY_FIRST_MS + 3_000);
+      const delivered = await row();
+      expect(delivered.attempts).toBe(2);
+      expect(delivered.deliveredAt!.getTime() - back).toBeLessThan(RETRY_FIRST_MS + 1_000);
+      expect(storefront.received).toHaveLength(1);
+      expect(storefront.received[0]!.headers['x-tp-event-id']).toBe(event!.id);
+    } finally {
+      soon = jest.spyOn(dispatcher, 'soon').mockImplementation(() => undefined);
+      await storefront.stop();
+    }
   });
 
   it('sin secreto no se manda nada y el aviso espera', async () => {
