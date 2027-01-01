@@ -37,7 +37,6 @@ export function TemporaryPasswordDialog({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
-  // Estable: `Dialog` vuelve a enfocar su primer botón cada vez que cambia.
   const handleOpenChange = useCallback((open: boolean) => !open && onClose(), [onClose]);
 
   const save = async () => {
