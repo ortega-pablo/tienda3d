@@ -3,6 +3,7 @@ import * as argon2 from 'argon2';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { auditChanges, type AuditSnapshot } from '@/modules/audit/audit-changes';
 import { AuditService } from '@/modules/audit/audit.service';
+import { assertNewPassword } from '../auth/password-policy';
 import { SessionUsers } from '../auth/session-users';
 import { temporaryPasswordWrites } from './temporary-password';
 
@@ -71,6 +72,12 @@ export class UsersService {
     return users.map((user) => toListItem(user, now));
   }
 
+  /**
+   * El alta de un usuario (F26·8, D50): la contraseña que carga el admin es
+   * temporal, como la de "Poner contraseña temporal" (F26·1): no puede ser el
+   * email y queda con `mustChangePassword`, así que en su primer ingreso la API
+   * solo le deja cambiarla. Sin mails (D10): el admin se la pasa a la persona.
+   */
   async create(
     input: {
       email: string;
@@ -80,6 +87,7 @@ export class UsersService {
     },
     actorId: string,
   ): Promise<UserListItem> {
+    assertNewPassword(input.password, input.email);
     const exists = await this.prisma.user.findUnique({ where: { email: input.email } });
     if (exists) throw new ConflictException('Email ya registrado');
 
@@ -92,6 +100,7 @@ export class UsersService {
         email: input.email,
         name: input.name,
         passwordHash,
+        mustChangePassword: true,
         roleId: input.roleId,
       },
       select: LIST_SELECT,

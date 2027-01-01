@@ -137,6 +137,7 @@ describe('[int] Cierre mensual a mano, con su permiso (F26·6)', () => {
   });
 
   beforeEach(async () => {
+    await prisma.monthlyClose.deleteMany();
     await prisma.customerMonthlyVolume.deleteMany();
     await prisma.customerCategoryCommitment.deleteMany();
     await prisma.customer.deleteMany();
