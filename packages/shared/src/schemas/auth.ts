@@ -22,11 +22,12 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export type TokenPair = z.infer<typeof tokenPairSchema>;
 
 /**
- * Largo de una contraseña nueva, la que elige cada usuario o la temporal que
- * pone el admin (F26·1). Más estricto que el alta de un usuario (8), porque la
- * contraseña es el único factor del panel: 12 como mínimo (OWASP ASVS 4,
- * V2.1.1) y sin reglas de composición, así sirve una frase. El máximo deja usar
- * frases largas y corta un cuerpo enorme antes de calcular el hash.
+ * Largo de una contraseña nueva: la que elige cada usuario, la temporal que
+ * pone el admin (F26·1) y la del alta de un usuario (F26·8, D50). La contraseña
+ * es el único factor del panel: 12 como mínimo (OWASP ASVS 4, V2.1.1) y sin
+ * reglas de composición, así sirve una frase, ni chequeo contra contraseñas
+ * filtradas (D51). El máximo deja usar frases largas y corta un cuerpo enorme
+ * antes de calcular el hash.
  */
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
@@ -50,8 +51,26 @@ export const temporaryPasswordSchema = z.object({
   password: newPasswordSchema,
 });
 
+/**
+ * El alta de un usuario, en Usuarios (F26·8, D50): la contraseña es temporal,
+ * con la misma regla que las demás, y el usuario la cambia en su primer
+ * ingreso. Los mensajes, en castellano, son los mismos en el panel y en la API.
+ */
+export const createUserSchema = z.object({
+  email: z.string().email('Escribí un email válido'),
+  name: z
+    .string()
+    .min(1, 'Escribí el nombre')
+    .max(120, 'El nombre puede tener hasta 120 caracteres'),
+  password: newPasswordSchema,
+  // Sin rol de entrada (F25·5, D29): antes el panel tomaba el primero por
+  // nombre, que es "admin", y se creaba un admin por descuido.
+  roleId: z.string().min(1, 'Elegí un rol'),
+});
+
 export type ChangeOwnPasswordInput = z.infer<typeof changeOwnPasswordSchema>;
 export type TemporaryPasswordInput = z.infer<typeof temporaryPasswordSchema>;
+export type CreateUserInput = z.infer<typeof createUserSchema>;
 
 /**
  * El motivo del 403 de la API cuando el usuario tiene una contraseña temporal:

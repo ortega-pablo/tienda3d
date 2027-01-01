@@ -1,5 +1,10 @@
 import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { temporaryPasswordSchema, type TemporaryPasswordInput } from '@tienda3d/shared';
+import {
+  createUserSchema,
+  temporaryPasswordSchema,
+  type CreateUserInput,
+  type TemporaryPasswordInput,
+} from '@tienda3d/shared';
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { Permissions } from '@/common/decorators/permissions.decorator';
@@ -7,13 +12,6 @@ import { PermissionsGuard } from '@/common/guards/permissions.guard';
 import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
 import { UsersService } from './users.service';
-
-const createSchema = z.object({
-  email: z.string().email(),
-  name: z.string().min(1).max(120),
-  password: z.string().min(8),
-  roleId: z.string().min(1),
-});
 
 const updateSchema = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -32,10 +30,14 @@ export class UsersController {
     return this.users.list();
   }
 
+  /**
+   * El alta (F26·8, D50): la contraseña es temporal, con la regla de las demás
+   * (`newPasswordSchema`), y el usuario la cambia en su primer ingreso.
+   */
   @Permissions('user:manage')
   @Post()
   create(
-    @Body(ZodValidation(createSchema)) body: z.infer<typeof createSchema>,
+    @Body(ZodValidation(createUserSchema)) body: CreateUserInput,
     @CurrentUser() actor: AccessPayload,
   ) {
     return this.users.create(body, actor.sub);
