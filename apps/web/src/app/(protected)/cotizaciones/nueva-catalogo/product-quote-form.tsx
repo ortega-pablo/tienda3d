@@ -454,6 +454,9 @@ export function ProductQuoteForm({
                           variant="ghost"
                           size="sm"
                           onClick={() => setItems((arr) => arr.filter((_, i) => i !== idx))}
+                          aria-label={`Quitar el producto ${
+                            products.find((p) => p.id === item.productId)?.name ?? idx + 1
+                          }`}
                         >
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>

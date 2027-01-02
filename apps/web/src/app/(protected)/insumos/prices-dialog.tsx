@@ -236,9 +236,7 @@ export function PricesDialog({
                         step="any"
                         min="0"
                         value={newEntry.packSize}
-                        onChange={(e) =>
-                          setNewEntry({ ...newEntry, packSize: e.target.value })
-                        }
+                        onChange={(e) => setNewEntry({ ...newEntry, packSize: e.target.value })}
                         placeholder="ej. 500"
                       />
                     </div>
@@ -249,9 +247,7 @@ export function PricesDialog({
                         step="any"
                         min="0"
                         value={newEntry.packPrice}
-                        onChange={(e) =>
-                          setNewEntry({ ...newEntry, packPrice: e.target.value })
-                        }
+                        onChange={(e) => setNewEntry({ ...newEntry, packPrice: e.target.value })}
                         placeholder="ej. 17844"
                       />
                     </div>
@@ -263,9 +259,7 @@ export function PricesDialog({
                   <Input
                     type="number"
                     value={newEntry.leadTimeDays}
-                    onChange={(e) =>
-                      setNewEntry({ ...newEntry, leadTimeDays: e.target.value })
-                    }
+                    onChange={(e) => setNewEntry({ ...newEntry, leadTimeDays: e.target.value })}
                   />
                 </div>
                 <div className="space-y-1.5 sm:col-span-2">
@@ -304,9 +298,7 @@ export function PricesDialog({
                   disabled={
                     !newEntry.supplierId ||
                     adding ||
-                    (mode === 'unit'
-                      ? !newEntry.price
-                      : !newEntry.packSize || !newEntry.packPrice)
+                    (mode === 'unit' ? !newEntry.price : !newEntry.packSize || !newEntry.packPrice)
                   }
                 >
                   {adding ? <Spinner size="sm" /> : <Plus className="h-4 w-4" />}
@@ -379,7 +371,12 @@ export function PricesDialog({
                         </td>
                         <td className="px-3 py-2 text-right">
                           {canWrite && !p.isCurrent && (
-                            <Button variant="ghost" size="sm" onClick={() => remove(p.id)}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => remove(p.id)}
+                              aria-label={`Eliminar el precio de ${p.supplierName} del ${formatDate(p.registeredAt)}`}
+                            >
                               <Trash2 className="h-4 w-4 text-destructive" />
                             </Button>
                           )}

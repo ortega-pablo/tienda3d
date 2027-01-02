@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { Paperclip } from 'lucide-react';
 import {
+  countLabel,
+  LIST_NOUNS,
   webQuoteRequestListQuerySchema,
   type WebQuoteRequestStatusValue,
   type WebQuoteRequestSummaryDto,
@@ -45,7 +47,7 @@ export default async function SolicitudesPage({
         <CardHeader>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <CardTitle>{requests.length} solicitudes</CardTitle>
+              <CardTitle>{countLabel(requests.length, LIST_NOUNS.requests)}</CardTitle>
               <CardDescription>De la más nueva a la más vieja.</CardDescription>
             </div>
             <nav className="flex flex-wrap gap-1 rounded-md border bg-muted/30 p-1 text-sm">

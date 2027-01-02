@@ -261,14 +261,14 @@ describe('[int] Editar un insumo o un proveedor dice el motivo real del error (F
       expect(await prisma.material.count({ where: { id: { in: [petg.id, azul.id] } } })).toBe(2);
     });
 
-    it('lo demás sigue igual: una opción inactiva lo frena con el 409 genérico, y sin la tienda se elimina', async () => {
+    it('lo demás no es un 409: en una opción inactiva se desactiva, y sin la tienda se elimina', async () => {
       // Una opción que salió de la publicación queda inactiva con sus variantes:
-      // el color ya no se ofrece, pero la base todavía lo frena.
+      // el color ya no se ofrece y, desde F27·20, eso cuenta como historia
+      // (color-left-in-store.int-spec.ts).
       const verde = await color('PLA Verde');
       await offer((await publication('Maceta')).id, fx.filamentId, [verde.id], false);
-      expect((await remove(`/materials/${verde.id}`).expect(409)).body).toMatchObject({
-        code: 'CONFLICT',
-        message: 'Operación bloqueada por una referencia existente',
+      expect((await remove(`/materials/${verde.id}`).expect(200)).body).toEqual({
+        outcome: 'deactivated',
       });
 
       const negro = await color('PLA Negro');

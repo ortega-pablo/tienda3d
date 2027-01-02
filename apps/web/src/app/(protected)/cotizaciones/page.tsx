@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Download, KeyRound, Package, Plus, Store, Zap } from 'lucide-react';
+import { countLabel, LIST_NOUNS } from '@tienda3d/shared';
 import { api } from '@/lib/api-server';
 import { requirePermission } from '@/lib/auth';
 import { formatDate, formatMoney } from '@/lib/format';
@@ -136,7 +137,7 @@ export default async function QuotesPage({
 
       <Card>
         <CardHeader>
-          <CardTitle>{quotes.length} cotizaciones</CardTitle>
+          <CardTitle>{countLabel(quotes.length, LIST_NOUNS.quotes)}</CardTitle>
           <CardDescription>Más recientes primero.</CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">

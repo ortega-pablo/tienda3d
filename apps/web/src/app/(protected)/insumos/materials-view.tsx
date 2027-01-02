@@ -13,6 +13,7 @@ import {
   Plus,
 } from 'lucide-react';
 import type { RemovalOutcome, RemovalResultDto } from '@tienda3d/shared';
+import { countLabel, LIST_NOUNS } from '@tienda3d/shared';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
@@ -281,7 +282,7 @@ export function MaterialsView({
 
       <Card>
         <CardHeader>
-          <CardTitle>{filtered.length} insumos</CardTitle>
+          <CardTitle>{countLabel(filtered.length, LIST_NOUNS.materials)}</CardTitle>
           <CardDescription>
             {activeTab === 'ALL' ? 'Todos los tipos' : TYPE_LABEL[activeTab]}
             {activeTab === 'FILAMENT' || activeTab === 'ALL'
@@ -330,6 +331,7 @@ export function MaterialsView({
                               onClick={() => toggleExpand(m.id)}
                               className="text-muted-foreground hover:text-foreground"
                               title={isExpanded ? 'Colapsar' : 'Expandir variantes'}
+                              aria-label={`${isExpanded ? 'Colapsar' : 'Expandir'} las variantes de ${m.name}`}
                             >
                               {isExpanded ? (
                                 <ChevronDown className="h-4 w-4" />
@@ -417,7 +419,12 @@ export function MaterialsView({
                       <td className="py-3 text-right">
                         <div className="flex justify-end gap-1">
                           {!isFilamentParent && (
-                            <Button variant="ghost" size="sm" onClick={() => setShowingStockFor(m)}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setShowingStockFor(m)}
+                              aria-label={`Stock de ${m.name}`}
+                            >
                               <Boxes className="h-4 w-4" />
                               <span className="hidden sm:inline">Stock</span>
                             </Button>
@@ -427,6 +434,7 @@ export function MaterialsView({
                               variant="ghost"
                               size="sm"
                               onClick={() => setShowingPricesFor(m)}
+                              aria-label={`Precios de ${m.name}`}
                             >
                               <History className="h-4 w-4" />
                               <span className="hidden sm:inline">Precios</span>
@@ -440,6 +448,7 @@ export function MaterialsView({
                                 setDialog({ mode: 'create', material: null, parent: m })
                               }
                               title="Agregar color"
+                              aria-label={`Agregar color a ${m.name}`}
                             >
                               <Palette className="h-4 w-4" />
                               <span className="hidden sm:inline">Color</span>
@@ -455,7 +464,12 @@ export function MaterialsView({
                                 Editar
                               </Button>
                               {m.isActive ? (
-                                <Button variant="ghost" size="sm" onClick={() => remove(m)}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => remove(m)}
+                                  aria-label={`Eliminar ${m.name}`}
+                                >
                                   ✕
                                 </Button>
                               ) : (
@@ -530,6 +544,7 @@ export function MaterialsView({
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => setShowingStockFor(c)}
+                                  aria-label={`Stock de ${c.name}`}
                                 >
                                   <Boxes className="h-4 w-4" />
                                   <span className="hidden sm:inline">Stock</span>
@@ -546,7 +561,12 @@ export function MaterialsView({
                                       Editar
                                     </Button>
                                     {c.isActive ? (
-                                      <Button variant="ghost" size="sm" onClick={() => remove(c)}>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => remove(c)}
+                                        aria-label={`Eliminar ${c.name}`}
+                                      >
                                         ✕
                                       </Button>
                                     ) : (
@@ -619,12 +639,18 @@ export function MaterialsView({
   );
 }
 
-/** Qué historia hace que "✕" lo desactive en lugar de borrarlo (`MaterialsService.remove`). */
+/**
+ * Qué historia hace que "✕" lo desactive en lugar de borrarlo (`MaterialsService.remove`):
+ * un color, o un filamento por sus colores, también la tiene si quedó en variantes viejas
+ * de la tienda (F27·20).
+ */
 function removalWarning(m: MaterialDto): string {
-  if (m.parentId) return 'Si tiene movimientos de stock, se desactiva en lugar de eliminarse.';
+  if (m.parentId) {
+    return 'Si tiene movimientos de stock o quedó en variantes viejas de la tienda, se desactiva en lugar de eliminarse.';
+  }
   if (m.type === 'FILAMENT') {
     return (m.children ?? []).length > 0
-      ? 'Si tiene movimientos de stock en alguna de sus variantes, se desactiva junto con sus variantes en lugar de eliminarse.'
+      ? 'Si alguna de sus variantes tiene movimientos de stock o quedó en variantes viejas de la tienda, se desactiva junto con sus variantes en lugar de eliminarse.'
       : 'Si tiene movimientos de stock, se desactiva en lugar de eliminarse.';
   }
   return 'Si tiene movimientos de stock o está en un producto, se desactiva en lugar de eliminarse.';
@@ -635,7 +661,7 @@ function removedMessage(m: MaterialDto, outcome: RemovalOutcome): string {
   if (m.parentId) {
     return outcome === 'deleted'
       ? 'Variante eliminada.'
-      : 'Variante desactivada: tiene movimientos de stock.';
+      : 'Variante desactivada: tiene movimientos de stock o quedó en variantes viejas de la tienda.';
   }
   if (outcome === 'deleted') return 'Insumo eliminado.';
   if (m.type !== 'FILAMENT') {
@@ -644,7 +670,7 @@ function removedMessage(m: MaterialDto, outcome: RemovalOutcome): string {
   const variants = (m.children ?? []).filter((c) => c.isActive).length;
   const withVariants =
     variants === 0 ? '' : `, con ${variants === 1 ? 'su variante' : `sus ${variants} variantes`}`;
-  return `Insumo desactivado${withVariants}: tiene movimientos de stock.`;
+  return `Insumo desactivado${withVariants}: tiene movimientos de stock o quedó en variantes viejas de la tienda.`;
 }
 
 /** Qué volvió además del insumo: sus variantes, o el filamento de la variante. */

@@ -189,6 +189,7 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
                         size="sm"
                         onClick={() => remove(s)}
                         disabled={pending}
+                        aria-label={`Eliminar ${s.name}`}
                       >
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>

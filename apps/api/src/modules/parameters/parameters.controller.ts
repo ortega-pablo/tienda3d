@@ -15,7 +15,7 @@ import {
 } from './parameters.service';
 
 const patchSchema = z.object({
-  values: z.record(z.string()),
+  values: z.record(z.string(), z.string()),
 });
 
 /**

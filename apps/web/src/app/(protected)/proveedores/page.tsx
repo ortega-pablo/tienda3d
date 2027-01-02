@@ -1,3 +1,4 @@
+import { countLabel, LIST_NOUNS } from '@tienda3d/shared';
 import { api } from '@/lib/api-server';
 import { requirePermission } from '@/lib/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,9 +30,7 @@ export default async function SuppliersPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>
-            {suppliers.length} {suppliers.length === 1 ? 'proveedor' : 'proveedores'}
-          </CardTitle>
+          <CardTitle>{countLabel(suppliers.length, LIST_NOUNS.suppliers)}</CardTitle>
           <CardDescription>Activos e inactivos.</CardDescription>
         </CardHeader>
         <CardContent>

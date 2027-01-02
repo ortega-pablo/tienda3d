@@ -433,6 +433,8 @@ export class MaterialsService {
   /**
    * Con historia (movimientos de stock, o en una receta si no es filamento) no
    * se borra: queda inactivo, un filamento con sus colores, y lo dice (F27·4).
+   * Un color que quedó en variantes de la tienda que ya no lo ofrece también
+   * tiene historia (F27·20, D65); uno que la tienda ofrece no se elimina (F27·17).
    */
   async remove(id: string, actorId: string): Promise<RemovalResultDto> {
     const material = await this.prisma.material.findUnique({
@@ -481,7 +483,42 @@ export class MaterialsService {
 
     // Non-filament materials with history fall back to soft-delete so we
     // don't lose audit trail or orphan stock movements.
-    if (usedInProducts || hasMovements > 0) {
+    let hasHistory = usedInProducts || hasMovements > 0;
+
+    if (!hasHistory && isFilament) {
+      // Un color que ofrece una opción activa de una publicación de la tienda
+      // (o un filamento, por sus colores) no se elimina: la base lo frena, y el
+      // 409 dice por qué (F27·17).
+      const offeredIn = await this.prisma.webProduct.findMany({
+        where: {
+          colorOptions: {
+            some: {
+              isActive: true,
+              OR: [
+                { filamentLineId: { in: ids } },
+                { values: { some: { materialId: { in: ids } } } },
+              ],
+            },
+          },
+        },
+        select: { name: true },
+        orderBy: { name: 'asc' },
+      });
+      if (offeredIn.length > 0) {
+        throw new ConflictException(
+          offeredByStoreMessage(
+            material.parentId !== null,
+            offeredIn.map((p) => p.name),
+          ),
+        );
+      }
+      // Uno que ninguna publicación ofrece pero quedó en la tienda cuenta como
+      // historia y se desactiva (F27·20, D65): en lugar del 409 genérico de la
+      // base, como uno con movimientos.
+      hasHistory = await this.leftInStore(ids);
+    }
+
+    if (hasHistory) {
       await this.prisma.material.updateMany({
         where: { id: { in: ids } },
         data: { isActive: false },
@@ -495,35 +532,6 @@ export class MaterialsService {
         after: { name: material.name, isActive: false, ...colors },
       });
       return { outcome: 'deactivated' };
-    }
-
-    // Un color que ofrece una opción activa de una publicación de la tienda (o
-    // un filamento, por sus colores) no se elimina: la base lo frena, y el 409
-    // dice por qué (F27·17). Lo demás que la frene sigue con el 409 genérico.
-    const offeredIn = isFilament
-      ? await this.prisma.webProduct.findMany({
-          where: {
-            colorOptions: {
-              some: {
-                isActive: true,
-                OR: [
-                  { filamentLineId: { in: ids } },
-                  { values: { some: { materialId: { in: ids } } } },
-                ],
-              },
-            },
-          },
-          select: { name: true },
-          orderBy: { name: 'asc' },
-        })
-      : [];
-    if (offeredIn.length > 0) {
-      throw new ConflictException(
-        offeredByStoreMessage(
-          material.parentId !== null,
-          offeredIn.map((p) => p.name),
-        ),
-      );
     }
 
     // Cascade FK handles children rows automatically. Solo "no existe" es 404:
@@ -544,6 +552,22 @@ export class MaterialsService {
       after: null,
     });
     return { outcome: 'deleted' };
+  }
+
+  /**
+   * Si la tienda todavía guarda estos colores (o la línea de filamento) de una
+   * publicación que ya no los ofrece: en variantes que los eligieron, que dejaron
+   * de venderse cuando el color salió de su opción y que usan pedidos
+   * anteriores, o en una opción que salió de la publicación y quedó inactiva con
+   * sus variantes. La base no deja borrarlos mientras estén ahí (F27·20).
+   */
+  private async leftInStore(ids: string[]): Promise<boolean> {
+    const counts = await Promise.all([
+      this.prisma.webVariantSelection.count({ where: { materialId: { in: ids } } }),
+      this.prisma.webColorValue.count({ where: { materialId: { in: ids } } }),
+      this.prisma.webColorOption.count({ where: { filamentLineId: { in: ids } } }),
+    ]);
+    return counts.some((n) => n > 0);
   }
 
   /**

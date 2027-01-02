@@ -1,3 +1,4 @@
+import { countLabel, LIST_NOUNS } from '@tienda3d/shared';
 import { api } from '@/lib/api-server';
 import { hasPermission, requirePermission } from '@/lib/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -39,7 +40,7 @@ export default async function ChannelsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>{channels.length} canales</CardTitle>
+          <CardTitle>{countLabel(channels.length, LIST_NOUNS.channels)}</CardTitle>
           <CardDescription>Activos e inactivos.</CardDescription>
         </CardHeader>
         <CardContent>
