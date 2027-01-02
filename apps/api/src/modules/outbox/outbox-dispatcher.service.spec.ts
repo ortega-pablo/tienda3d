@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { EVENT_WINDOW_SECONDS, verifyEvent } from '@/common/integration-auth/event-signature';
 import {
   OutboxDispatcher,
   RETRY_FIRST_MS,
@@ -6,10 +7,12 @@ import {
   type OutboxTarget,
 } from './outbox-dispatcher.service';
 
+const SECRET = 's'.repeat(40);
+
 /**
  * F29·8: cuándo despierta el despachador, con Prisma y fetch de mentira y el
- * reloj de Jest. Lo que pasa contra una base y un sitio de verdad está en
- * `outbox.int-spec.ts`.
+ * reloj de Jest; F29·11: con qué hora firma cada aviso. Lo que pasa contra una
+ * base y un sitio de verdad está en `outbox.int-spec.ts`.
  */
 describe('OutboxDispatcher: cuándo despacha', () => {
   const realFetch = global.fetch;
@@ -28,23 +31,28 @@ describe('OutboxDispatcher: cuándo despacha', () => {
     global.fetch = realFetch;
   });
 
-  /** Un aviso pendiente, la cola de Prisma y el próximo vencimiento que devuelve. */
+  /**
+   * Los avisos pendientes (uno, salvo que se pidan más), la cola de Prisma y el
+   * próximo vencimiento que devuelve.
+   */
   function make(
-    target: OutboxTarget = { url: 'http://storefront:3100/e', secret: 's'.repeat(40) },
+    target: OutboxTarget = { url: 'http://storefront:3100/e', secret: SECRET },
+    count = 1,
   ) {
-    const event = {
-      id: 'evt-1',
+    const events = Array.from({ length: count }, (_, i) => ({
+      id: `evt-${i + 1}`,
       type: 'order.fulfillment_changed',
-      payload: { externalId: 'TP-1', status: 'CANCELLED' },
+      payload: { externalId: `TP-${i + 1}`, status: 'CANCELLED' },
       attempts: 0,
       nextAttemptAt: new Date(),
       createdAt: new Date(),
       requestId: null,
-    };
+    }));
+    const event = events[0]!;
     let pending: Date | null = null;
     const prisma = {
       outboxEvent: {
-        findMany: jest.fn().mockResolvedValueOnce([event]).mockResolvedValue([]),
+        findMany: jest.fn().mockResolvedValueOnce(events).mockResolvedValue([]),
         update: jest.fn(
           async ({ data }: { data: { nextAttemptAt?: Date; deliveredAt?: Date } }) => {
             pending = data.deliveredAt ? null : (data.nextAttemptAt ?? null);
@@ -123,6 +131,39 @@ describe('OutboxDispatcher: cuándo despacha', () => {
     const tick = jest.spyOn(dispatcher, 'tick').mockResolvedValue(undefined);
     jest.advanceTimersByTime(SOON_DELAY_MS);
     expect(tick).toHaveBeenCalledTimes(1);
+  });
+
+  it('con el sitio tardando 10 s por aviso, el último de una tanda de 50 sale con la firma vigente y se entrega (F29·11)', async () => {
+    const { dispatcher } = make(undefined, 50);
+    const received: Array<{ at: number; timestamp: number; ok: boolean }> = [];
+    // El sitio valida la firma al recibir el aviso, contra su reloj (±5 min), y
+    // tarda 10 s en contestar: el reloj de Jest avanza, la tanda no espera.
+    global.fetch = jest.fn(async (_url: string, init: RequestInit) => {
+      const headers = init.headers as Record<string, string>;
+      const { ok } = verifyEvent({
+        secrets: [SECRET],
+        timestamp: headers['x-tp-timestamp'],
+        signature: headers['x-tp-signature'],
+        body: init.body as string,
+      });
+      received.push({ at: Date.now(), timestamp: Number(headers['x-tp-timestamp']), ok });
+      jest.advanceTimersByTime(10_000);
+      return new Response(null, { status: ok ? 200 : 401 });
+    }) as typeof fetch;
+
+    const started = Date.now();
+    expect(await dispatcher.dispatchDue()).toEqual({ delivered: 50, retried: 0, failed: 0 });
+
+    expect(received).toHaveLength(50);
+    const last = received.at(-1)!;
+    // El último sale 490 s después de empezada la tanda, más que la ventana de la
+    // firma: con la hora del comienzo, habría rebotado con 401.
+    expect(last.at - started).toBe(49 * 10_000);
+    expect(last.at - started).toBeGreaterThan(EVENT_WINDOW_SECONDS * 1000);
+    // Cada uno lleva la hora en que sale.
+    expect(received.map((r) => r.timestamp)).toEqual(received.map((r) => Math.floor(r.at / 1000)));
+    expect(received.every((r) => r.ok)).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('sin secreto no manda ni programa nada', async () => {

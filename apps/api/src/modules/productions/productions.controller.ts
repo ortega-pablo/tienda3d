@@ -11,7 +11,7 @@ import { ProductionsService, productionWithoutCost } from './productions.service
 const createSchema = z.object({
   productId: z.string().min(1),
   quantity: z.number().positive(),
-  filamentOverrides: z.record(z.string()).optional(),
+  filamentOverrides: z.record(z.string(), z.string()).optional(),
   notes: z.string().max(2000).nullable().optional(),
 });
 
