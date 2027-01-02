@@ -99,10 +99,7 @@ export function KeychainDefaultsForm({
   const addMaterial = () => {
     setForm((f) => ({
       ...f,
-      materials: [
-        ...f.materials,
-        { materialId: nonFilaments[0]?.id ?? '', quantity: '1' },
-      ],
+      materials: [...f.materials, { materialId: nonFilaments[0]?.id ?? '', quantity: '1' }],
     }));
   };
   const removeMaterial = (idx: number) => {
@@ -180,10 +177,10 @@ export function KeychainDefaultsForm({
       )}
 
       <p className="rounded-md border border-primary/30 bg-primary/5 p-3 text-xs text-muted-foreground">
-        Los valores se cargan como <strong>totales para {batchSize} llaveros</strong> (una
-        bandeja). El backend divide internamente al costear. Estos valores aparecen
-        precargados al abrir una cotización nueva — el vendedor puede editar, sumar o quitar
-        lo que quiera para cada cotización.
+        Los valores se cargan como <strong>totales para {batchSize} llaveros</strong> (una bandeja).
+        El backend divide internamente al costear. Estos valores aparecen precargados al abrir una
+        cotización nueva — el vendedor puede editar, sumar o quitar lo que quiera para cada
+        cotización.
       </p>
 
       <fieldset className="space-y-3 rounded-md border bg-muted/20 p-4">
@@ -221,9 +218,7 @@ export function KeychainDefaultsForm({
               step="any"
               min="0"
               value={form.piecePrintMinutes}
-              onChange={(e) =>
-                setForm({ ...form, piecePrintMinutes: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, piecePrintMinutes: e.target.value })}
               disabled={disabled}
             />
           </div>
@@ -251,8 +246,8 @@ export function KeychainDefaultsForm({
         <legend className="px-1 text-sm font-medium">Insumos default</legend>
         {form.materials.length === 0 && (
           <p className="text-xs text-muted-foreground">
-            Sin insumos default. Agregá los que se usan típicamente (argollas, cierres, etc.)
-            con su cantidad para {batchSize} llaveros.
+            Sin insumos default. Agregá los que se usan típicamente (argollas, cierres, etc.) con su
+            cantidad para {batchSize} llaveros.
           </p>
         )}
         {form.materials.map((m, idx) => (
@@ -296,6 +291,9 @@ export function KeychainDefaultsForm({
                 size="sm"
                 onClick={() => removeMaterial(idx)}
                 disabled={disabled}
+                aria-label={`Quitar el insumo ${
+                  nonFilaments.find((mt) => mt.id === m.materialId)?.name ?? idx + 1
+                }`}
               >
                 <Trash2 className="h-4 w-4 text-destructive" />
               </Button>
@@ -320,9 +318,7 @@ export function KeychainDefaultsForm({
               step="any"
               min="0"
               value={form.assemblyMinutes}
-              onChange={(e) =>
-                setForm({ ...form, assemblyMinutes: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, assemblyMinutes: e.target.value })}
               disabled={disabled}
             />
           </div>
@@ -334,9 +330,7 @@ export function KeychainDefaultsForm({
               step="any"
               min="0"
               value={form.managementMinutes}
-              onChange={(e) =>
-                setForm({ ...form, managementMinutes: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, managementMinutes: e.target.value })}
               disabled={disabled}
             />
           </div>

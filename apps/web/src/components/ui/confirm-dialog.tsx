@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FOCUSABLE } from '@/components/ui/dialog';
 
 export type ConfirmVariant = 'default' | 'destructive';
 
@@ -25,6 +26,7 @@ interface ConfirmDialogProps extends ConfirmOptions {
  * The provider owns state and exposes a Promise-based API via useConfirm().
  * El foco se acomoda solo al abrir y al cerrar, como en `Dialog` (F27·15):
  * `onCancel` puede llegar nueva en cada render sin mover el foco (F27·16).
+ * Mientras está abierta, Tab y Shift+Tab no salen de ella (F27·22).
  */
 export function ConfirmDialog({
   open,
@@ -36,6 +38,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
   // La última `onCancel`, para el Escape. El efecto de abajo no depende de
   // ella: el proveedor pasa una nueva en cada render, y con el diálogo abierto
@@ -53,6 +56,7 @@ export function ConfirmDialog({
     const t = setTimeout(() => confirmBtnRef.current?.focus(), 0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCancelRef.current();
+      if (e.key === 'Tab' && dialogRef.current) keepTabInside(e, dialogRef.current);
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -66,6 +70,7 @@ export function ConfirmDialog({
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-title"
@@ -104,4 +109,25 @@ export function ConfirmDialog({
       </div>
     </div>
   );
+}
+
+/**
+ * Tab y Shift+Tab dan la vuelta entre los botones de la confirmación, como
+ * promete `aria-modal` (F27·22). Si el foco quedó afuera (un click en el texto
+ * lo manda al `body`), vuelve al primer botón, o al último con Shift+Tab. Un
+ * `Dialog` abierto abajo no estorba: su Tab solo actúa con el foco adentro suyo.
+ */
+function keepTabInside(e: KeyboardEvent, dialog: HTMLElement) {
+  const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  if (!items.length) return;
+  const first = items[0]!;
+  const last = items[items.length - 1]!;
+  const active = document.activeElement;
+  let target: HTMLElement | null = null;
+  if (!active || !dialog.contains(active)) target = e.shiftKey ? last : first;
+  else if (e.shiftKey && active === first) target = last;
+  else if (!e.shiftKey && active === last) target = first;
+  if (!target) return;
+  e.preventDefault();
+  target.focus();
 }

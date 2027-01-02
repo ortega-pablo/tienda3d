@@ -171,7 +171,12 @@ export function QuoteActions({ quote }: { quote: QuoteDto }) {
             </Button>
           ))}
         {can('quote:create') && quote.status === 'DRAFT' && (
-          <Button variant="ghost" onClick={remove} disabled={pending}>
+          <Button
+            variant="ghost"
+            onClick={remove}
+            disabled={pending}
+            aria-label="Eliminar la cotización"
+          >
             <Trash2 className="h-4 w-4 text-destructive" />
           </Button>
         )}

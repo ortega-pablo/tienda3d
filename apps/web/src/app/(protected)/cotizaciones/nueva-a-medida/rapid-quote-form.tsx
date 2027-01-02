@@ -791,6 +791,7 @@ export function RapidQuoteForm({
             variant="ghost"
             size="sm"
             onClick={() => setPieces((arr) => arr.filter((_, i) => i !== idx))}
+            aria-label={`Quitar el componente ${p.name.trim() || idx + 1}`}
           >
             <Trash2 className="h-4 w-4 text-destructive" />
           </Button>
@@ -1081,6 +1082,7 @@ export function RapidQuoteForm({
                             size="sm"
                             onClick={() => removeGroup(g.id)}
                             title="Eliminar grupo"
+                            aria-label={`Eliminar el grupo ${g.name.trim() || idx + 1}`}
                           >
                             <Trash2 className="h-4 w-4 text-destructive" />
                           </Button>
@@ -1253,6 +1255,9 @@ export function RapidQuoteForm({
                       variant="ghost"
                       size="sm"
                       onClick={() => setMaterials((arr) => arr.filter((_, i) => i !== idx))}
+                      aria-label={`Quitar el insumo ${
+                        nonFilaments.find((mt) => mt.id === m.materialId)?.name ?? idx + 1
+                      }`}
                     >
                       <Trash2 className="h-4 w-4 text-destructive" />
                     </Button>

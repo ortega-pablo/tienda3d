@@ -490,6 +490,7 @@ function TierTable({
                         size="sm"
                         onClick={() => onRemove(idx)}
                         title="Eliminar"
+                        aria-label={`Eliminar la escala ${idx + 1}`}
                       >
                         <X className="h-4 w-4 text-destructive" />
                       </Button>

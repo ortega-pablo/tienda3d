@@ -330,6 +330,7 @@ export function MaterialsView({
                               onClick={() => toggleExpand(m.id)}
                               className="text-muted-foreground hover:text-foreground"
                               title={isExpanded ? 'Colapsar' : 'Expandir variantes'}
+                              aria-label={`${isExpanded ? 'Colapsar' : 'Expandir'} las variantes de ${m.name}`}
                             >
                               {isExpanded ? (
                                 <ChevronDown className="h-4 w-4" />
@@ -417,7 +418,12 @@ export function MaterialsView({
                       <td className="py-3 text-right">
                         <div className="flex justify-end gap-1">
                           {!isFilamentParent && (
-                            <Button variant="ghost" size="sm" onClick={() => setShowingStockFor(m)}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setShowingStockFor(m)}
+                              aria-label={`Stock de ${m.name}`}
+                            >
                               <Boxes className="h-4 w-4" />
                               <span className="hidden sm:inline">Stock</span>
                             </Button>
@@ -427,6 +433,7 @@ export function MaterialsView({
                               variant="ghost"
                               size="sm"
                               onClick={() => setShowingPricesFor(m)}
+                              aria-label={`Precios de ${m.name}`}
                             >
                               <History className="h-4 w-4" />
                               <span className="hidden sm:inline">Precios</span>
@@ -440,6 +447,7 @@ export function MaterialsView({
                                 setDialog({ mode: 'create', material: null, parent: m })
                               }
                               title="Agregar color"
+                              aria-label={`Agregar color a ${m.name}`}
                             >
                               <Palette className="h-4 w-4" />
                               <span className="hidden sm:inline">Color</span>
@@ -455,7 +463,12 @@ export function MaterialsView({
                                 Editar
                               </Button>
                               {m.isActive ? (
-                                <Button variant="ghost" size="sm" onClick={() => remove(m)}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => remove(m)}
+                                  aria-label={`Eliminar ${m.name}`}
+                                >
                                   ✕
                                 </Button>
                               ) : (
@@ -530,6 +543,7 @@ export function MaterialsView({
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => setShowingStockFor(c)}
+                                  aria-label={`Stock de ${c.name}`}
                                 >
                                   <Boxes className="h-4 w-4" />
                                   <span className="hidden sm:inline">Stock</span>
@@ -546,7 +560,12 @@ export function MaterialsView({
                                       Editar
                                     </Button>
                                     {c.isActive ? (
-                                      <Button variant="ghost" size="sm" onClick={() => remove(c)}>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => remove(c)}
+                                        aria-label={`Eliminar ${c.name}`}
+                                      >
                                         ✕
                                       </Button>
                                     ) : (

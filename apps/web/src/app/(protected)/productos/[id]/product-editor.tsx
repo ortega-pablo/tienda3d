@@ -785,7 +785,12 @@ export function ProductEditor({
                       />
                     </div>
                     <div className="flex items-end sm:col-span-2">
-                      <Button variant="ghost" size="sm" onClick={() => removeMaterial(idx)}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => removeMaterial(idx)}
+                        aria-label={`Quitar el insumo ${m?.name ?? idx + 1}`}
+                      >
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
                     </div>

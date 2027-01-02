@@ -216,6 +216,7 @@ function CategoryRow({
           onClick={onToggle}
           className="text-muted-foreground hover:text-foreground"
           title={isExpanded ? 'Colapsar' : 'Expandir'}
+          aria-label={`${isExpanded ? 'Colapsar' : 'Expandir'} ${cat.name}`}
         >
           {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </button>
@@ -262,7 +263,7 @@ function CategoryRow({
           </Button>
         )}
         {onRemove && (
-          <Button variant="ghost" size="sm" onClick={onRemove}>
+          <Button variant="ghost" size="sm" onClick={onRemove} aria-label={`Eliminar ${cat.name}`}>
             <Trash2 className="h-4 w-4 text-destructive" />
           </Button>
         )}
