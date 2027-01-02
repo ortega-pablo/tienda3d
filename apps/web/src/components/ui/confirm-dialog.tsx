@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -23,6 +23,8 @@ interface ConfirmDialogProps extends ConfirmOptions {
 /**
  * Custom modal that replaces window.confirm(). Renders only when `open=true`.
  * The provider owns state and exposes a Promise-based API via useConfirm().
+ * El foco se acomoda solo al abrir y al cerrar, como en `Dialog` (F27·15):
+ * `onCancel` puede llegar nueva en cada render sin mover el foco (F27·16).
  */
 export function ConfirmDialog({
   open,
@@ -35,20 +37,30 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
+  // La última `onCancel`, para el Escape. El efecto de abajo no depende de
+  // ella: el proveedor pasa una nueva en cada render, y con el diálogo abierto
+  // cada render lo volvía a correr y mandaba el foco al botón de confirmar.
+  const onCancelRef = useRef(onCancel);
+  useLayoutEffect(() => {
+    onCancelRef.current = onCancel;
+  });
 
-  // Focus the confirm button on open + close on Escape.
+  // Al abrir, el foco va al botón de confirmar; al cerrar, vuelve a lo que
+  // estaba enfocado. Escape cancela.
   useEffect(() => {
     if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
     const t = setTimeout(() => confirmBtnRef.current?.focus(), 0);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Escape') onCancelRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       clearTimeout(t);
       window.removeEventListener('keydown', onKey);
+      previous?.focus();
     };
-  }, [open, onCancel]);
+  }, [open]);
 
   if (!open) return null;
 
