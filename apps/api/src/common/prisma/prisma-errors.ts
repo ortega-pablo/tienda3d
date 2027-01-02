@@ -6,6 +6,11 @@ export function isRecordNotFound(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025';
 }
 
+/** Un índice único de la base frenó la escritura: el P2002 de Prisma. */
+export function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
 /**
  * Para el `.catch` de un borrado: si el registro no existe, 404 con el mensaje
  * de la entidad ("Insumo inexistente"); cualquier otro error sigue con su

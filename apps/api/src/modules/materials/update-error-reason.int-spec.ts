@@ -87,7 +87,7 @@ describe('[int] Editar un insumo o un proveedor dice el motivo real del error (F
   });
 
   describe('editar un insumo', () => {
-    it('con el nombre de otro se guarda: los nombres se pueden repetir', async () => {
+    it('con el nombre de un insumo de otro tipo se guarda: el nombre se repite solo dentro de un tipo (F27·19)', async () => {
       const res = await patch(`/materials/${fx.materialId}`, { name: 'PLA test' }).expect(200);
       expect(res.body).toMatchObject({ id: fx.materialId, name: 'PLA test' });
     });
@@ -141,21 +141,24 @@ describe('[int] Editar un insumo o un proveedor dice el motivo real del error (F
   });
 
   describe('editar un proveedor', () => {
-    it('con el nombre de otro se guarda: los nombres se pueden repetir', async () => {
+    it('con el nombre de otro no dice "inexistente": 409 con ese nombre (F27·19)', async () => {
       const otro = await prisma.supplier.create({ data: { name: 'Filamentos Sur' } });
-      const res = await patch(`/suppliers/${otro.id}`, { name: 'Proveedor test' }).expect(200);
-      expect(res.body).toMatchObject({ id: otro.id, name: 'Proveedor test' });
+      const res = await patch(`/suppliers/${otro.id}`, { name: 'Proveedor test' }).expect(409);
+      expect(res.body).toMatchObject({
+        code: 'CONFLICT',
+        message: 'Ya existe un proveedor llamado «Proveedor test».',
+      });
     });
 
     it('si la base frena la edición, no dice "inexistente": sale con su motivo', async () => {
       const otro = await prisma.supplier.create({ data: { name: 'Filamentos Sur' } });
-      // Ninguna restricción de la base frena hoy la edición de un proveedor: se
-      // simula lo que diga la base, como un nombre único repetido.
+      // Se simula lo que diga la base: un índice único que la frena con un nombre
+      // que nadie más usa (el del nombre repetido, F27·19, nombra al otro).
       const update = jest.spyOn(prisma.supplier, 'update');
 
       update.mockRejectedValueOnce(prismaError('P2002', { target: ['name'] }));
       expect(
-        (await patch(`/suppliers/${otro.id}`, { name: 'Proveedor test' }).expect(409)).body,
+        (await patch(`/suppliers/${otro.id}`, { name: 'Filamentos Norte' }).expect(409)).body,
       ).toMatchObject({ code: 'CONFLICT', message: 'Ya existe un registro con name' });
 
       update.mockRejectedValueOnce(new Error('se cortó la conexión'));
