@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CustomerType } from '@prisma/client';
-import type { RemovalResultDto } from '@tienda3d/shared';
+import { emailSchema, type RemovalResultDto } from '@tienda3d/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
@@ -51,7 +51,7 @@ const listQuerySchema = z.object({
 const customerInputSchema = z.object({
   name: z.string().min(1).max(160),
   type: z.nativeEnum(CustomerType).optional(),
-  email: z.string().email().nullable().optional(),
+  email: emailSchema.nullable().optional(),
   phone: z.string().max(60).nullable().optional(),
   taxId: z.string().max(40).nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
@@ -196,11 +196,12 @@ export class CustomersController {
    * Puede suspender el mayoreo de un cliente: pide "Correr el cierre mensual"
    * (F26·6, D33), que de entrada tiene solo el admin, y no `customer:write`.
    * Un mes cerrado no se vuelve a cerrar (F26·7, D49): la respuesta lo dice con
-   * `alreadyClosed`.
+   * `alreadyClosed`. Las suspensiones quedan en la auditoría con quien lo corrió,
+   * y no como las del cron, que van sin usuario (F26·9).
    */
   @Permissions(MONTHLY_CLOSE_PERMISSION)
   @Post('cron/monthly-close')
-  runMonthlyClose(@Query('asOf') asOf?: string) {
+  runMonthlyClose(@CurrentUser() user: AccessPayload, @Query('asOf') asOf?: string) {
     const referenceDate = asOf ? new Date(asOf) : new Date();
     if (Number.isNaN(referenceDate.getTime())) {
       // Error pelado ⇒ el filtro global lo normalizaba a 500; es un 400.
@@ -213,7 +214,7 @@ export class CustomersController {
         'asOf no puede ser de un mes que todavía no empezó: cerraría un mes sin terminar.',
       );
     }
-    return this.cron.runMonthlyClose(referenceDate);
+    return this.cron.runMonthlyClose(referenceDate, user.sub);
   }
 
   // ---------- Escritura: Customer ----------

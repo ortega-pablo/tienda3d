@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import type { OutboxEvent } from '@prisma/client';
 import { signEvent } from '@/common/integration-auth/event-signature';
@@ -12,8 +12,14 @@ export interface OutboxTarget {
 }
 export const OUTBOX_TARGET = Symbol('OUTBOX_TARGET');
 
-/** Reintentos: de 30 s a 1 h, duplicando, durante 48 h (§5.5). */
-export const RETRY_FIRST_MS = 30_000;
+/**
+ * Reintentos: de 2 s a 1 h, duplicando, durante 48 h (§5.5). Un primer intento
+ * falla cuando el sitio no contesta (está apagado o reiniciándose): con 2 s, el
+ * aviso llega a los pocos segundos de que vuelve. Si estuvo más tiempo sin
+ * contestar, lo que se espera después de que vuelve no pasa de ese tiempo más
+ * 2 s, y nunca de 1 h (F29·8).
+ */
+export const RETRY_FIRST_MS = 2_000;
 export const RETRY_MAX_MS = 60 * 60 * 1000;
 export const GIVE_UP_AFTER_MS = 48 * 60 * 60 * 1000;
 const BATCH = 50;
@@ -30,17 +36,22 @@ export function retryDelayMs(attempts: number): number {
  * 15 s, en orden, con backoff y el último error guardado. El sitio deduplica por
  * `X-TP-Event-Id`, así que reintentar no duplica efectos. Un aviso nuevo
  * despierta el despacho enseguida (`soon`), para que un cambio del panel se vea
- * en la tienda en segundos (F11·6). Cada aviso lleva en `X-Request-Id` el id del
- * request que lo originó, o el suyo si nació de una tarea programada (F29·2).
+ * en la tienda en segundos (F11·6), y después de cada despacho el próximo
+ * reintento queda programado para su hora, sin esperar el ciclo (F29·8). Cada
+ * aviso lleva en `X-Request-Id` el id del request que lo originó, o el suyo si
+ * nació de una tarea programada (F29·2).
  */
 @Injectable()
-export class OutboxDispatcher {
+export class OutboxDispatcher implements OnModuleDestroy {
   private readonly logger = new Logger(OutboxDispatcher.name);
   /** El despacho en curso, si hay uno: nunca corren dos a la vez. */
   private running: Promise<void> | null = null;
   /** Llegó un pedido de despacho mientras corría uno: se repite al terminar. */
   private again = false;
   private soonTimer: NodeJS.Timeout | null = null;
+  /** Cuándo despierta `soonTimer` (ms Unix). */
+  private soonAt = 0;
+  private closed = false;
   private warnedNoSecret = false;
 
   constructor(
@@ -58,9 +69,17 @@ export class OutboxDispatcher {
     await this.running;
   }
 
+  /** Al cerrar la app no queda ningún despacho programado. */
+  onModuleDestroy(): void {
+    this.closed = true;
+    if (this.soonTimer) clearTimeout(this.soonTimer);
+    this.soonTimer = null;
+  }
+
   private async run(): Promise<void> {
     try {
       await this.dispatchDue();
+      await this.scheduleNext();
     } catch (error) {
       this.logger.error({ err: error }, 'Falló el despacho de avisos al sitio');
     } finally {
@@ -85,15 +104,41 @@ export class OutboxDispatcher {
   /**
    * Despacha en un momento, sin esperar el ciclo. Lo llama `enqueue`, dentro de
    * la transacción del cambio: si al despertar todavía no se confirmó, el aviso
-   * sale en el ciclo siguiente.
+   * sale en el ciclo siguiente. Lo llama también `scheduleNext` para el próximo
+   * reintento. Si ya había uno programado, queda el que despierta antes: un aviso
+   * nuevo no espera al reintento de otro.
    */
   soon(delayMs = SOON_DELAY_MS): void {
-    if (this.soonTimer) return;
+    if (this.closed) return;
+    const at = Date.now() + delayMs;
+    if (this.soonTimer) {
+      if (this.soonAt <= at) return;
+      clearTimeout(this.soonTimer);
+    }
+    this.soonAt = at;
     this.soonTimer = setTimeout(() => {
       this.soonTimer = null;
       void this.tick();
     }, delayMs);
     this.soonTimer.unref();
+  }
+
+  /**
+   * Programa el despacho para cuando vence el próximo reintento (F29·8): con el
+   * ciclo de 15 s, un reintento a los 2 s salía hasta 15 s tarde. Si quedó algo
+   * vencido (una tanda de más de 50, o un intento que tardó más que su espera),
+   * sigue en un momento.
+   */
+  private async scheduleNext(): Promise<void> {
+    if (!this.target.secret) return;
+    const next = await this.prisma.outboxEvent.findFirst({
+      where: { deliveredAt: null, failedAt: null },
+      orderBy: { nextAttemptAt: 'asc' },
+      select: { nextAttemptAt: true },
+    });
+    if (!next) return;
+    const wait = next.nextAttemptAt.getTime() - Date.now();
+    this.soon(Math.min(Math.max(wait, SOON_DELAY_MS), RETRY_MAX_MS));
   }
 
   async dispatchDue(
@@ -115,15 +160,22 @@ export class OutboxDispatcher {
     });
     for (const event of due) {
       const error = await this.send(event, now);
+      const attempts = event.attempts + 1;
       if (!error) {
+        const deliveredAt = new Date();
         await this.prisma.outboxEvent.update({
           where: { id: event.id },
-          data: { deliveredAt: new Date(), attempts: { increment: 1 }, lastError: null },
+          data: { deliveredAt, attempts: { increment: 1 }, lastError: null },
         });
+        if (attempts > 1) {
+          const seconds = (deliveredAt.getTime() - event.createdAt.getTime()) / 1000;
+          this.logger.log(
+            `Aviso al sitio ${event.type} ${event.id}: entregado al intento ${attempts}, a los ${seconds.toFixed(1)} s de creado`,
+          );
+        }
         result.delivered++;
         continue;
       }
-      const attempts = event.attempts + 1;
       const givesUp = now.getTime() - event.createdAt.getTime() >= GIVE_UP_AFTER_MS;
       await this.prisma.outboxEvent.update({
         where: { id: event.id },
@@ -134,13 +186,15 @@ export class OutboxDispatcher {
           ...(givesUp ? { failedAt: now } : {}),
         },
       });
+      // El motivo queda en el log: al entregarse, `lastError` se borra (F29·8).
+      this.logger.warn(
+        `Aviso al sitio ${event.type} ${event.id}: falló el intento ${attempts} (${error.slice(0, 200)}), ` +
+          (givesUp
+            ? 'no se reintenta más: pasaron 48 h'
+            : `se reintenta en ${retryDelayMs(attempts) / 1000} s`),
+      );
       if (givesUp) result.failed++;
       else result.retried++;
-    }
-    if (result.retried || result.failed) {
-      this.logger.warn(
-        `Avisos al sitio: ${result.delivered} entregados, ${result.retried} a reintentar, ${result.failed} abandonados`,
-      );
     }
     return result;
   }
