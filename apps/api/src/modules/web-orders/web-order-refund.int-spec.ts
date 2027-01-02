@@ -17,7 +17,13 @@ import { StorefrontPaymentsClient } from '@/modules/web-catalog/storefront-payme
 import { WebProductsService } from '@/modules/web-catalog/web-products.service';
 import { WebPublicationService } from '@/modules/web-catalog/web-publication.service';
 import { WebVariantsService } from '@/modules/web-catalog/web-variants.service';
-import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import {
+  accessTokenWith,
+  listenForTests,
+  seedFixtures,
+  truncateAll,
+  type Fixtures,
+} from '../../../test/harness';
 import { WebOrderDeadlinesService } from './web-order-deadlines.service';
 import { WebOrdersService } from './web-orders.service';
 
@@ -45,7 +51,7 @@ describe('[int] Reembolsos y contracargos de los pedidos web', () => {
     app = moduleRef.createNestApplication();
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 

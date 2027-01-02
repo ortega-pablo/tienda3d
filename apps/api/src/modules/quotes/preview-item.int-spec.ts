@@ -11,7 +11,13 @@ import request from 'supertest';
 import { AppModule } from '@/app.module';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { PrismaService } from '@/common/prisma/prisma.service';
-import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import {
+  accessTokenWith,
+  listenForTests,
+  seedFixtures,
+  truncateAll,
+  type Fixtures,
+} from '../../../test/harness';
 
 /**
  * F27·2: la cotización a medida y el cotizador de llaveros muestran antes de
@@ -30,7 +36,7 @@ describe('[int] POST /quotes/preview-item: advertencias y tandas', () => {
     app = moduleRef.createNestApplication();
     // Igual que main.ts: la autenticación es un guard global.
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 

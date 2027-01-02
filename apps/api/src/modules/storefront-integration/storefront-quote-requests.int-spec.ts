@@ -13,7 +13,7 @@ import {
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { StorageService } from '@/common/storage/storage.service';
 import { AppModule } from '@/app.module';
-import { truncateAll } from '../../../test/harness';
+import { listenForTests, truncateAll } from '../../../test/harness';
 import { integrationCall, multipart, type IntegrationCall } from '../../../test/integration-client';
 
 /**
@@ -40,7 +40,7 @@ describe('[int] Solicitudes de personalización del sitio', () => {
     app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 

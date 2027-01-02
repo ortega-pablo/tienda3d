@@ -14,7 +14,13 @@ import {
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { StorageService } from '@/common/storage/storage.service';
 import { AppModule } from '@/app.module';
-import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import {
+  accessTokenWith,
+  listenForTests,
+  seedFixtures,
+  truncateAll,
+  type Fixtures,
+} from '../../../test/harness';
 import { integrationCall, multipart } from '../../../test/integration-client';
 
 /**
@@ -43,7 +49,7 @@ describe('[int] Solicitudes de personalización en el panel', () => {
     app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 

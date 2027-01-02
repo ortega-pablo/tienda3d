@@ -15,7 +15,13 @@ import {
   type RecalcTimer,
 } from './web-price-recalc.service';
 import { WebProductsService } from './web-products.service';
-import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import {
+  accessTokenWith,
+  listenForTests,
+  seedFixtures,
+  truncateAll,
+  type Fixtures,
+} from '../../../test/harness';
 
 interface FakeHandle {
   fn: () => void;
@@ -67,7 +73,7 @@ describe('[int] Recálculo automático de los precios web', () => {
     app = moduleRef.createNestApplication();
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
     recalc = app.get(WebPriceRecalcService);
     events = app.get(CatalogEvents);

@@ -14,7 +14,7 @@ import { PrismaService } from '@/common/prisma/prisma.service';
 import { AuthService } from '@/modules/auth/auth.service';
 import { QuotesService } from '@/modules/quotes/quotes.service';
 import { TEST_DATABASE_URL } from '../../../test/db-url';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { listenForTests, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 
 const MIGRATION = join(
   __dirname,
@@ -83,7 +83,7 @@ describe('[int] Precios sin factura por rol de sistema (F25·3)', () => {
     // Igual que main.ts: la autenticación es un guard global.
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
 
     await truncateAll(prisma);

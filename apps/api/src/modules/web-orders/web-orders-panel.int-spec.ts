@@ -12,7 +12,13 @@ import { StorefrontOrdersService } from '@/modules/storefront-integration/storef
 import { WebProductsService } from '@/modules/web-catalog/web-products.service';
 import { WebPublicationService } from '@/modules/web-catalog/web-publication.service';
 import { WebVariantsService } from '@/modules/web-catalog/web-variants.service';
-import { accessTokenWith, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import {
+  accessTokenWith,
+  listenForTests,
+  seedFixtures,
+  truncateAll,
+  type Fixtures,
+} from '../../../test/harness';
 
 /**
  * F14·5: el admin gestiona los pedidos web. Cada acción respeta §5.6 (pagar
@@ -31,7 +37,7 @@ describe('[int] Pedidos web en el panel', () => {
     app = moduleRef.createNestApplication();
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 

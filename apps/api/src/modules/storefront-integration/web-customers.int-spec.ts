@@ -10,7 +10,7 @@ import {
 } from '@/common/integration-auth/integration-keys';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { AppModule } from '@/app.module';
-import { truncateAll } from '../../../test/harness';
+import { listenForTests, truncateAll } from '../../../test/harness';
 import { integrationCall } from '../../../test/integration-client';
 
 /**
@@ -27,7 +27,7 @@ describe('[int] Clientes de la tienda online', () => {
     app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 

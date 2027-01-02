@@ -15,7 +15,7 @@ import { WebColorOptionsService } from '@/modules/web-catalog/web-color-options.
 import { WebProductsService } from '@/modules/web-catalog/web-products.service';
 import { WebPublicationService } from '@/modules/web-catalog/web-publication.service';
 import { WebVariantsService } from '@/modules/web-catalog/web-variants.service';
-import { seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
+import { listenForTests, seedFixtures, truncateAll, type Fixtures } from '../../../test/harness';
 import { integrationCall } from '../../../test/integration-client';
 
 /**
@@ -36,7 +36,7 @@ describe('[int] Pedidos de la tienda online', () => {
     app = moduleRef.createNestApplication({ rawBody: true });
     app.useGlobalGuards(new JwtAuthGuard(app.get(Reflector)));
     app.useGlobalFilters(new HttpExceptionFilter());
-    await app.init();
+    await listenForTests(app);
     prisma = app.get(PrismaService);
   });
 
