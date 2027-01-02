@@ -71,7 +71,7 @@ const updateSchema = inputSchema
   .partial()
   .extend({
     isActive: z.boolean().optional(),
-    currentStock: z.undefined({ errorMap: () => ({ message: STOCK_NOT_EDITABLE }) }).optional(),
+    currentStock: z.undefined({ error: STOCK_NOT_EDITABLE }).optional(),
   });
 
 const stockAdjustSchema = z.object({
