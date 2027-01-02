@@ -1,5 +1,10 @@
 import Link from 'next/link';
-import { webOrderListQuerySchema, type WebOrderSummaryDto } from '@tienda3d/shared';
+import {
+  countLabel,
+  LIST_NOUNS,
+  webOrderListQuerySchema,
+  type WebOrderSummaryDto,
+} from '@tienda3d/shared';
 import { api } from '@/lib/api-server';
 import { requirePermission } from '@/lib/auth';
 import { formatDateTime } from '@/lib/format';
@@ -43,7 +48,7 @@ export default async function PedidosWebPage({
         <CardHeader>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <CardTitle>{orders.length} pedidos</CardTitle>
+              <CardTitle>{countLabel(orders.length, LIST_NOUNS.orders)}</CardTitle>
               <CardDescription>Del más nuevo al más viejo.</CardDescription>
             </div>
             <OrderFilters filters={filters} />

@@ -6,6 +6,8 @@ import { ImageOff, ImagePlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   apiErrorFromResponse,
+  countLabel,
+  LIST_NOUNS,
   type WebCategoryCreateInput,
   type WebCategoryDto,
 } from '@tienda3d/shared';
@@ -218,7 +220,7 @@ export function CategoriesManager({
 
       <Card>
         <CardHeader>
-          <CardTitle>{categories.length} categorías</CardTitle>
+          <CardTitle>{countLabel(categories.length, LIST_NOUNS.categories)}</CardTitle>
           <CardDescription>
             Se muestran en el orden indicado; la foto arma la tarjeta.
           </CardDescription>

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ImageOff, Plus } from 'lucide-react';
 import type { WebProductDto, WebProductStatusValue, WebProductSummaryDto } from '@tienda3d/shared';
+import { countLabel, LIST_NOUNS } from '@tienda3d/shared';
 import { api } from '@/lib/api-client';
 import { formatMoney } from '@/lib/format';
 import { handleApiError } from '@/lib/handle-error';
@@ -82,7 +83,7 @@ export function PublicationsList({
         <CardHeader>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <CardTitle>{filtered.length} publicaciones</CardTitle>
+              <CardTitle>{countLabel(filtered.length, LIST_NOUNS.publications)}</CardTitle>
               <CardDescription>
                 El precio es el de Venta Directa a cliente normal de cada producto del sistema.
               </CardDescription>

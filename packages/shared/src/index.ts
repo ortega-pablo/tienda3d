@@ -1,6 +1,7 @@
 export * from './audit';
 export * from './customer-form';
 export * from './client-ip';
+export * from './count-label';
 export * from './errors';
 export * from './outbox-alert';
 export * from './quote-preview';
