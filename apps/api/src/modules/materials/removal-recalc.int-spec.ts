@@ -198,10 +198,11 @@ describe('[int] Borrar un insumo o un canal avisa a la tienda y dice el motivo r
         },
       });
 
+      // Desde F27·17 el 409 dice que lo ofrece la tienda (update-error-reason.int-spec.ts).
       const res = await remove(`/materials/${rojo.id}`).expect(409);
       expect(res.body).toMatchObject({
         code: 'CONFLICT',
-        message: 'Operación bloqueada por una referencia existente',
+        message: 'No se puede eliminar: la publicación «Lámpara» de la tienda ofrece este color.',
       });
 
       // Sigue ahí, activo, sin entrada de borrado ni recálculo.

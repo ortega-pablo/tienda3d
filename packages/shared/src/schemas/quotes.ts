@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emailSchema } from './common';
 
 /**
  * Contrato de entrada de las cotizaciones — fuente única para la API y para
@@ -68,7 +69,7 @@ export const quoteItemSchema = z.discriminatedUnion('type', [productItemSchema, 
 export const quoteCreateSchema = z.object({
   customerId: z.string().min(1).nullable().optional(),
   customerName: z.string().max(160).optional(),
-  customerEmail: z.string().email().nullable().optional(),
+  customerEmail: emailSchema.nullable().optional(),
   customerPhone: z.string().max(40).nullable().optional(),
   customerNotes: z.string().max(2000).nullable().optional(),
   channelId: z.string().min(1).nullable(),

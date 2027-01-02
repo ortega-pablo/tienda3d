@@ -75,6 +75,21 @@ export type MaterialUpdate = Partial<Omit<MaterialInput, 'currentStock'>> & {
 /** La nota del movimiento que deja el stock inicial de un insumo nuevo. */
 export const INITIAL_STOCK_NOTE = 'Stock inicial';
 
+/**
+ * Por qué no se elimina un color (o un filamento con sus colores) que ofrece
+ * una publicación de la tienda (F27·17). Antes salía el 409 genérico de la
+ * base, "Operación bloqueada por una referencia existente".
+ */
+export function offeredByStoreMessage(isColor: boolean, publications: string[]): string {
+  const what = isColor ? 'este color' : 'sus colores';
+  if (publications.length === 1) {
+    return `No se puede eliminar: la publicación «${publications[0]}» de la tienda ofrece ${what}.`;
+  }
+  const sample = publications.slice(0, 3).join(', ');
+  const more = publications.length > 3 ? ` y ${publications.length - 3} más` : '';
+  return `No se puede eliminar: ${publications.length} publicaciones de la tienda ofrecen ${what} (${sample}${more}).`;
+}
+
 /** Un insumo sin su costo, con sus variantes igual. */
 export type MaterialWithoutCost = Omit<
   MaterialDto,
@@ -318,6 +333,8 @@ export class MaterialsService {
           orderBy: { name: 'asc' },
         })
       : [];
+    // Solo "no existe" es 404: otro error (un SKU que otro tomó en el medio)
+    // sale con su motivo (F27·17).
     const [updated] = await this.prisma
       .$transaction([
         this.prisma.material.update({ where: { id }, data: updateData }),
@@ -325,9 +342,7 @@ export class MaterialsService {
           ? [this.prisma.material.updateMany({ where: related, data: { isActive: true } })]
           : []),
       ])
-      .catch(() => {
-        throw new NotFoundException('Insumo inexistente');
-      });
+      .catch(notFoundIfMissing('Insumo inexistente'));
     const changes = auditChanges(materialAuditSnapshot(existing), materialAuditSnapshot(updated), [
       'name',
     ]);
@@ -411,6 +426,35 @@ export class MaterialsService {
         after: { name: material.name, isActive: false, ...colors },
       });
       return { outcome: 'deactivated' };
+    }
+
+    // Un color que ofrece una opción activa de una publicación de la tienda (o
+    // un filamento, por sus colores) no se elimina: la base lo frena, y el 409
+    // dice por qué (F27·17). Lo demás que la frene sigue con el 409 genérico.
+    const offeredIn = isFilament
+      ? await this.prisma.webProduct.findMany({
+          where: {
+            colorOptions: {
+              some: {
+                isActive: true,
+                OR: [
+                  { filamentLineId: { in: ids } },
+                  { values: { some: { materialId: { in: ids } } } },
+                ],
+              },
+            },
+          },
+          select: { name: true },
+          orderBy: { name: 'asc' },
+        })
+      : [];
+    if (offeredIn.length > 0) {
+      throw new ConflictException(
+        offeredByStoreMessage(
+          material.parentId !== null,
+          offeredIn.map((p) => p.name),
+        ),
+      );
     }
 
     // Cascade FK handles children rows automatically. Solo "no existe" es 404:
