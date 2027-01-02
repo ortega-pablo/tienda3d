@@ -87,14 +87,16 @@ export class SuppliersService {
     return { ...supplier, materialCount: 0 };
   }
 
-  /** También reactiva uno inactivo (`isActive: true`, F26·5). */
+  /**
+   * También reactiva uno inactivo (`isActive: true`, F26·5). Solo "no existe"
+   * es 404: otro error sale con su motivo (F27·17).
+   */
   async update(id: string, input: Partial<SupplierInput>, actorId: string): Promise<SupplierDto> {
     const before = await this.prisma.supplier.findUnique({ where: { id } });
     if (!before) throw new NotFoundException('Proveedor inexistente');
     const supplier = await this.prisma.supplier
       .update({ where: { id }, data: input })
-      .catch(() => null);
-    if (!supplier) throw new NotFoundException('Proveedor inexistente');
+      .catch(notFoundIfMissing('Proveedor inexistente'));
     const changes = auditChanges(supplierAuditSnapshot(before), supplierAuditSnapshot(supplier), [
       'name',
     ]);
