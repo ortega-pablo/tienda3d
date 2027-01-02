@@ -19,13 +19,11 @@ export const envSchema = z
     PORT: z.coerce.number().int().positive().default(3001),
     CORS_ORIGIN: z.string().default('http://localhost:3000'),
 
-    DATABASE_URL: z.string({ required_error: 'falta DATABASE_URL (o DATABASE_URL_FILE)' }).min(1),
+    DATABASE_URL: z.string({ error: 'falta DATABASE_URL (o DATABASE_URL_FILE)' }).min(1),
 
-    JWT_SECRET: z.string({ required_error: 'falta JWT_SECRET (o JWT_SECRET_FILE)' }).min(1),
+    JWT_SECRET: z.string({ error: 'falta JWT_SECRET (o JWT_SECRET_FILE)' }).min(1),
     JWT_EXPIRES_IN: z.string().default('15m'),
-    REFRESH_SECRET: z
-      .string({ required_error: 'falta REFRESH_SECRET (o REFRESH_SECRET_FILE)' })
-      .min(1),
+    REFRESH_SECRET: z.string({ error: 'falta REFRESH_SECRET (o REFRESH_SECRET_FILE)' }).min(1),
     REFRESH_EXPIRES_IN: z.string().default('7d'),
 
     BRAND_LOGO_PATH: optional,

@@ -268,6 +268,7 @@ export function CustomerCommitments({
                       size="sm"
                       onClick={() => removeCommitment(c)}
                       disabled={busyId === c.id}
+                      aria-label={`Quitar ${c.categoryName}`}
                     >
                       <Trash2 className="h-4 w-4 text-destructive" />
                     </Button>
@@ -308,7 +309,11 @@ export function CustomerCommitments({
                         {busyId === c.id ? <Spinner size="sm" /> : <Save className="h-4 w-4" />}
                         Guardar
                       </Button>
-                      <Button variant="ghost" onClick={() => setEditingId(null)}>
+                      <Button
+                        variant="ghost"
+                        onClick={() => setEditingId(null)}
+                        aria-label="Cancelar"
+                      >
                         <X className="h-4 w-4" />
                       </Button>
                     </div>

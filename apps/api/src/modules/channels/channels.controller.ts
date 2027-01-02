@@ -34,7 +34,11 @@ const createSchema = z.object({
   notes: z.string().max(2000).nullable().optional(),
 });
 
-const updateSchema = createSchema.partial();
+/**
+ * Sin el valor por defecto de `kind`: zod 4 aplica los `.default()` dentro de
+ * `.partial()`, y un PATCH que no trae `kind` lo pisaría con CUSTOM.
+ */
+export const updateSchema = createSchema.extend({ kind: z.nativeEnum(ChannelKind) }).partial();
 
 @UseGuards(PermissionsGuard)
 @Controller('channels')
