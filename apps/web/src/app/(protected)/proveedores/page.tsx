@@ -29,7 +29,9 @@ export default async function SuppliersPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>{suppliers.length} proveedores</CardTitle>
+          <CardTitle>
+            {suppliers.length} {suppliers.length === 1 ? 'proveedor' : 'proveedores'}
+          </CardTitle>
           <CardDescription>Activos e inactivos.</CardDescription>
         </CardHeader>
         <CardContent>

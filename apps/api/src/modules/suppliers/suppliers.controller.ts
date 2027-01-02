@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import type { RemovalResultDto } from '@tienda3d/shared';
+import { emailSchema, type RemovalResultDto } from '@tienda3d/shared';
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { Permissions } from '@/common/decorators/permissions.decorator';
@@ -12,7 +12,7 @@ const createSchema = z.object({
   name: z.string().min(1).max(160),
   contact: z.string().max(160).nullable().optional(),
   phone: z.string().max(40).nullable().optional(),
-  email: z.string().email().nullable().optional(),
+  email: emailSchema.nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
 });
 
