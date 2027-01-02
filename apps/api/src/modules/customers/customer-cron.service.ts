@@ -57,7 +57,8 @@ const CLOSE_TRANSACTION_TIMEOUT_MS = 30_000;
  *   2. Si el cliente no llegó al compromiso:
  *      - Marca el row como unfulfilled.
  *      - Suspende el commitment (MONTHLY_COMMITMENT_MISSED), si no lo estaba.
- *      - Genera audit log.
+ *      - Genera audit log: con quien corrió el cierre desde el panel o, si lo
+ *        corrió el cron, sin usuario (el sistema, F26·9).
  *   3. Crea (si no existe) el row del nuevo mes con unitsSold=0 y
  *      committedQty=monthlyCommitmentQty.
  *
@@ -80,7 +81,8 @@ export class CustomerCronService {
   async runScheduled(): Promise<void> {
     this.logger.log('Iniciando cierre mensual programado');
     try {
-      const summary = await this.runMonthlyClose(new Date());
+      // Sin usuario: sus suspensiones quedan en la auditoría como del sistema.
+      const summary = await this.runMonthlyClose(new Date(), null);
       if (summary.alreadyClosed) {
         this.logger.log(
           `El mes ${summary.closedMonth.slice(0, 7)} ya estaba cerrado: no se evaluó a nadie`,
@@ -98,8 +100,15 @@ export class CustomerCronService {
   /**
    * Ejecuta el cierre tomando como "now" el `referenceDate` provisto.
    * Cierra el mes anterior al de la fecha y crea los volúmenes del actual.
+   *
+   * `actorId` es quien lo corre: el usuario del panel (`POST
+   * customers/cron/monthly-close`) o null para el cron, y así quedan las
+   * suspensiones en la auditoría (F26·9).
    */
-  async runMonthlyClose(referenceDate: Date): Promise<MonthlyCloseSummary> {
+  async runMonthlyClose(
+    referenceDate: Date,
+    actorId: string | null = null,
+  ): Promise<MonthlyCloseSummary> {
     const newMonth = startOfBusinessMonth(referenceDate);
     const closedMonth = addBusinessMonths(newMonth, -1);
 
@@ -113,7 +122,7 @@ export class CustomerCronService {
           skipDuplicates: true,
         });
         if (marked.count === 0) return null;
-        return this.closeMonth(tx, closedMonth, newMonth, closedAt);
+        return this.closeMonth(tx, closedMonth, newMonth, closedAt, actorId);
       },
       { timeout: CLOSE_TRANSACTION_TIMEOUT_MS },
     );
@@ -140,6 +149,7 @@ export class CustomerCronService {
     closedMonth: Date,
     newMonth: Date,
     closedAt: Date,
+    actorId: string | null,
   ): Promise<MonthlyCloseSummary> {
     const commitments = await tx.customerCategoryCommitment.findMany({
       where: {
@@ -211,7 +221,7 @@ export class CustomerCronService {
           // una suspensión sin su auditoría no queda.
           await tx.auditLog.create({
             data: {
-              actorId: null, // sistema
+              actorId, // null: el cron (el sistema)
               entity: 'CustomerCategoryCommitment',
               entityId: commitment.id,
               action: 'auto-suspend',
