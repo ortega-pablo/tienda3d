@@ -1,24 +1,28 @@
-import { ZodIssueCode, ZodParsedType, type ZodErrorMap, type ZodIssueOptionalMessage } from 'zod';
+import { z } from 'zod';
 import { countLabel } from '../count-label';
 import { INVALID_EMAIL_MESSAGE } from './common';
 
 /**
  * Los mensajes de validación en castellano (F27·21). Los de zod por defecto
- * están en inglés ("Required", "String must contain at most 160 character(s)")
- * y el panel los descartaba por eso: el aviso quedaba en un genérico que no
- * decía qué dato estaba mal.
+ * están en inglés ("Invalid input: expected string, received undefined", "Too
+ * big: expected string to have <=160 characters") y el panel los descartaba
+ * por eso: el aviso quedaba en un genérico que no decía qué dato estaba mal.
  *
  * - `spanishErrorMap` es el mapa de la API entera: se instala una vez con
- *   `z.setErrorMap` (en `zod-validation.pipe.ts`) y habla de "este dato".
+ *   `z.config({ customError })` (en `zod-validation.pipe.ts`) y habla de "este
+ *   dato".
  * - `fieldLabel('el teléfono')` le pone nombre a un campo:
  *   `z.string(fieldLabel('el teléfono')).max(60)` responde "El teléfono puede
  *   tener hasta 60 caracteres". El nombre va con su artículo, y con "los" o
  *   "las" el verbo va en plural ("Las notas pueden tener…").
  *
- * Un mensaje escrito en el schema (`.email(INVALID_EMAIL_MESSAGE)`,
- * `.min(1, 'Escribí el nombre')`) gana sobre los dos: zod solo consulta los
- * mapas para los errores que no traen el suyo.
+ * Un mensaje escrito en el schema o en un check (`.email(INVALID_EMAIL_MESSAGE)`,
+ * `.min(1, 'Escribí el nombre')`) gana sobre los dos: zod 4 consulta primero el
+ * del check, después el del schema (`fieldLabel`) y recién después el global.
  */
+
+type Issue = z.core.$ZodRawIssue;
+type ErrorMap = z.core.$ZodErrorMap;
 
 interface Subject {
   /** Con mayúscula, para empezar la oración: "El nombre", "Este dato". */
@@ -47,82 +51,69 @@ const elements = (n: number | bigint) =>
 
 /** Cómo se dice cada tipo que espera zod ("tiene que ser un número entero"). */
 const KIND: Partial<Record<string, string>> = {
-  [ZodParsedType.string]: 'un texto',
-  [ZodParsedType.number]: 'un número',
-  [ZodParsedType.integer]: 'un número entero',
-  [ZodParsedType.float]: 'un número',
-  [ZodParsedType.bigint]: 'un número entero',
-  [ZodParsedType.boolean]: 'sí o no',
-  [ZodParsedType.date]: 'una fecha',
-  [ZodParsedType.array]: 'una lista',
+  string: 'un texto',
+  number: 'un número',
+  int: 'un número entero',
+  bigint: 'un número entero',
+  nan: 'un número',
+  boolean: 'sí o no',
+  date: 'una fecha',
+  array: 'una lista',
 };
 
-/** Lo que se escribe se pide con "Escribí"; lo que se elige de una lista, con "Elegí". */
-const WRITTEN = new Set<string>([
-  ZodParsedType.string,
-  ZodParsedType.number,
-  ZodParsedType.integer,
-  ZodParsedType.float,
-  ZodParsedType.bigint,
-  ZodParsedType.date,
-]);
-const KNOWN_TYPES = new Set<string>(Object.values(ZodParsedType));
+/** Lo que se escribe se pide con "Escribí"; lo demás, con "Completá". */
+const WRITTEN = new Set(['string', 'number', 'int', 'bigint', 'date']);
+
+const isMissing = (input: unknown) => input === undefined || input === null;
 
 /**
  * El mensaje en castellano de un error de zod, con el nombre del campo si lo
- * tiene. `undefined` si el error es de un tipo que no se traduce: queda el de zod.
+ * tiene. Siempre da uno: lo que no tiene un mensaje propio pide revisar el dato.
  */
-export function spanishIssueMessage(
-  issue: ZodIssueOptionalMessage,
-  label?: string,
-): string | undefined {
+export function spanishIssueMessage(issue: Issue, label?: string): string {
   const s = subjectOf(label);
   const forField = label ? ` para ${label}` : '';
   const review = label ? `Revisá ${label}` : 'Revisá este dato';
+  const missing = label ? `Completá ${label}` : 'Falta completar este dato';
   const mustBe = (what: string) => `${s.text} ${conj(s, 'tiene', 'tienen')} que ser ${what}`;
   const mustHave = (what: string) => `${s.text} ${conj(s, 'tiene', 'tienen')} que tener ${what}`;
   const canHave = (what: string) => `${s.text} ${conj(s, 'puede', 'pueden')} tener hasta ${what}`;
   const badFormat = `${s.text} no ${conj(s, 'tiene', 'tienen')} un formato válido`;
 
   switch (issue.code) {
-    case ZodIssueCode.invalid_type: {
+    case 'invalid_type': {
       // Sin el dato (o con null donde no se acepta): se pide que lo completen.
-      if (issue.received === ZodParsedType.undefined || issue.received === ZodParsedType.null) {
-        if (!label) return 'Falta completar este dato';
-        if (WRITTEN.has(issue.expected)) return `Escribí ${label}`;
-        return KNOWN_TYPES.has(issue.expected) ? `Completá ${label}` : `Elegí ${label}`;
+      if (isMissing(issue.input)) {
+        return label && WRITTEN.has(issue.expected) ? `Escribí ${label}` : missing;
       }
       const kind = KIND[issue.expected];
-      if (kind) return mustBe(kind);
-      // Un enum espera la lista de sus valores ("'A' | 'B'"), que no es un tipo.
-      return KNOWN_TYPES.has(issue.expected) ? badFormat : `Elegí una opción válida${forField}`;
+      return kind ? mustBe(kind) : badFormat;
     }
-    case ZodIssueCode.invalid_literal:
-    case ZodIssueCode.invalid_enum_value:
-    case ZodIssueCode.invalid_union_discriminator:
+    case 'invalid_value':
+      // Un enum o un literal: lo que falta se pide elegir.
+      if (isMissing(issue.input)) return label ? `Elegí ${label}` : missing;
       return `Elegí una opción válida${forField}`;
-    case ZodIssueCode.unrecognized_keys:
+    case 'unrecognized_keys':
       return `${issue.keys.length === 1 ? 'Sobra un dato' : 'Sobran datos'}: ${issue.keys.join(', ')}`;
-    case ZodIssueCode.invalid_string: {
-      const v = issue.validation;
-      if (v === 'email') return INVALID_EMAIL_MESSAGE;
-      if (v === 'url') return 'Escribí una dirección web válida';
-      if (v === 'datetime') return mustBe('una fecha y hora válidas');
-      if (v === 'date') return mustBe('una fecha válida');
-      if (v === 'time') return mustBe('una hora válida');
+    case 'invalid_format': {
+      const f = issue.format;
+      if (f === 'email') return INVALID_EMAIL_MESSAGE;
+      if (f === 'url') return 'Escribí una dirección web válida';
+      if (f === 'datetime') return mustBe('una fecha y hora válidas');
+      if (f === 'date') return mustBe('una fecha válida');
+      if (f === 'time') return mustBe('una hora válida');
       return badFormat;
     }
-    case ZodIssueCode.invalid_date:
-      return mustBe('una fecha válida');
-    case ZodIssueCode.too_small: {
+    case 'too_small': {
       const n = issue.minimum;
-      switch (issue.type) {
+      switch (issue.origin) {
         case 'string':
           if (Number(n) === 1 && !issue.exact) {
             return label ? `Escribí ${label}` : 'Este dato no puede quedar vacío';
           }
           return issue.exact ? mustHave(chars(n)) : mustHave(`al menos ${chars(n)}`);
         case 'number':
+        case 'int':
         case 'bigint':
           if (issue.exact) return mustBe(`igual a ${num(n)}`);
           return mustBe(issue.inclusive ? `${num(n)} o más` : `mayor que ${num(n)}`);
@@ -132,15 +123,16 @@ export function spanishIssueMessage(
         case 'date':
           return mustBe(issue.inclusive ? `desde el ${date(n)}` : `posterior al ${date(n)}`);
         default:
-          return undefined;
+          return review;
       }
     }
-    case ZodIssueCode.too_big: {
+    case 'too_big': {
       const n = issue.maximum;
-      switch (issue.type) {
+      switch (issue.origin) {
         case 'string':
           return issue.exact ? mustHave(chars(n)) : canHave(chars(n));
         case 'number':
+        case 'int':
         case 'bigint':
           if (issue.exact) return mustBe(`igual a ${num(n)}`);
           return mustBe(issue.inclusive ? `${num(n)} o menos` : `menor que ${num(n)}`);
@@ -150,37 +142,29 @@ export function spanishIssueMessage(
         case 'date':
           return mustBe(issue.inclusive ? `hasta el ${date(n)}` : `anterior al ${date(n)}`);
         default:
-          return undefined;
+          return review;
       }
     }
-    case ZodIssueCode.not_multiple_of:
-      return mustBe(`múltiplo de ${num(issue.multipleOf)}`);
-    case ZodIssueCode.not_finite:
-      return mustBe('un número');
-    case ZodIssueCode.custom:
-    case ZodIssueCode.invalid_union:
-    case ZodIssueCode.invalid_intersection_types:
-    case ZodIssueCode.invalid_arguments:
-    case ZodIssueCode.invalid_return_type:
-      return review;
+    case 'not_multiple_of':
+      return mustBe(`múltiplo de ${num(issue.divisor)}`);
+    case 'invalid_union':
+      return issue.discriminator ? `Elegí una opción válida${forField}` : review;
     default:
-      return undefined;
+      // custom, invalid_key, invalid_element: sin un mensaje propio, se pide revisar.
+      return review;
   }
 }
 
 /** El mapa de errores de la API: todo en castellano, sin el nombre del campo. */
-export const spanishErrorMap: ZodErrorMap = (issue, ctx) => ({
-  message: spanishIssueMessage(issue) ?? ctx.defaultError,
-});
+export const spanishErrorMap: ErrorMap = (issue) => spanishIssueMessage(issue);
 
 /**
  * Los parámetros de un campo que dice su nombre en los mensajes:
  * `z.string(fieldLabel('el nombre')).min(1).max(160)` responde "Escribí el
  * nombre" o "El nombre puede tener hasta 160 caracteres". Vale para
- * `z.string`, `z.number`, `z.nativeEnum` y los demás constructores de zod.
+ * `z.string`, `z.number`, `z.nativeEnum` y los demás constructores de zod, y
+ * para sus checks (zod 4 le pasa al schema los errores de sus checks).
  */
-export function fieldLabel(label: string): { errorMap: ZodErrorMap } {
-  return {
-    errorMap: (issue, ctx) => ({ message: spanishIssueMessage(issue, label) ?? ctx.defaultError }),
-  };
+export function fieldLabel(label: string): { error: ErrorMap } {
+  return { error: (issue) => spanishIssueMessage(issue, label) };
 }

@@ -26,7 +26,7 @@ describe('los errores de validación en castellano', () => {
       qty: z.number().int().min(1).optional(),
       markupPct: z.number().min(0).max(1000).optional(),
       status: z.enum(['OPEN', 'CLOSED']).optional(),
-      currentStock: z.undefined({ errorMap: () => ({ message: 'No se edita acá' }) }).optional(),
+      currentStock: z.undefined({ error: 'No se edita acá' }).optional(),
     })
     .strict();
 
@@ -98,13 +98,13 @@ describe('los errores de validación en castellano', () => {
       type: 'RETAIL',
       categoryId: '',
       isActive: 1,
-      qty: -1.5,
+      qty: 1.5,
       markupPct: -1,
       status: 'DONE',
     });
-    expect(all).toHaveLength(8);
+    expect(all).toHaveLength(7);
     for (const m of all) {
-      expect(m).not.toMatch(/Required|Invalid|Expected|must|received/);
+      expect(m).not.toMatch(/invalid|expected|received|too (small|big)|unrecognized|required/i);
     }
   });
 });

@@ -6,10 +6,11 @@ import { z, ZodError, ZodSchema } from 'zod';
  * Zod habla castellano en toda la API (F27·21): los mensajes por defecto están
  * en inglés y el panel no los mostraba. Se instala acá, al cargar el pipe que
  * usan todos los controladores, para que valga también en los tests, que arman
- * la app sin `main.ts`. Los mensajes escritos en un schema, y los de los campos
- * con `fieldLabel`, siguen ganando.
+ * la app sin `main.ts`. `customError` va antes que el idioma de zod y después
+ * de los mensajes escritos en un schema o un check, y de los campos con
+ * `fieldLabel`, que siguen ganando.
  */
-z.setErrorMap(spanishErrorMap);
+z.config({ customError: spanishErrorMap });
 
 class ZodValidationPipe<T> implements PipeTransform<unknown, T> {
   constructor(private readonly schema: ZodSchema<T>) {}
