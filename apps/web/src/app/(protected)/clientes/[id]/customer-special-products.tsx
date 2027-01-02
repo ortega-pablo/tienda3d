@@ -165,6 +165,7 @@ export function CustomerSpecialProducts({
                       size="sm"
                       onClick={() => removeProduct(p)}
                       disabled={busy === p.productId}
+                      aria-label={`Quitar ${p.productName}`}
                     >
                       <Trash2 className="h-4 w-4 text-destructive" />
                     </Button>
@@ -188,7 +189,7 @@ export function CustomerSpecialProducts({
                     {busy === p.productId ? <Spinner size="sm" /> : <Save className="h-4 w-4" />}
                     Guardar
                   </Button>
-                  <Button variant="ghost" onClick={() => setEditingId(null)}>
+                  <Button variant="ghost" onClick={() => setEditingId(null)} aria-label="Cancelar">
                     <X className="h-4 w-4" />
                   </Button>
                 </div>

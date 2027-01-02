@@ -15,7 +15,8 @@ export interface DialogProps {
   children?: React.ReactNode;
 }
 
-const FOCUSABLE =
+/** Lo que se enfoca con Tab: para encerrarlo en el diálogo (también en `ConfirmDialog`). */
+export const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 /** Los campos donde se escribe o se elige: al abrir, el foco va al primero. */
 const FIELDS =

@@ -116,7 +116,13 @@ function UserMenu() {
         </span>
         <UserRound className="h-5 w-5 sm:hidden" aria-hidden="true" />
       </Link>
-      <Button variant="outline" size="sm" onClick={handleLogout} disabled={loading}>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={handleLogout}
+        disabled={loading}
+        aria-label="Salir"
+      >
         <LogOut className="h-4 w-4" />
         <span className="hidden sm:inline">Salir</span>
       </Button>
