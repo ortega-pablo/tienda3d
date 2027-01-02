@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INVALID_EMAIL_MESSAGE } from './common';
 
 /**
  * Contrato de la tienda online (plan de unificación, F5) — fuente única para la
@@ -185,7 +186,11 @@ export const ecommerceSettingsSchema = z
     freeShippingFrom: moneySchema.nullable(),
     pickupEnabled: z.boolean(),
     pickupInstructions: z.string().trim().max(2000),
-    notificationEmail: z.union([z.literal(''), z.string().trim().email('Email inválido').max(254)]),
+    /** Mal escrito, el mismo mensaje que el email de un cliente o un proveedor (F27·21). */
+    notificationEmail: z.union([
+      z.literal(''),
+      z.string().trim().email(INVALID_EMAIL_MESSAGE).max(254),
+    ]),
   })
   .strict()
   .refine((s) => s.pickupEnabled || s.shippingEnabled, {

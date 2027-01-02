@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CustomerType } from '@prisma/client';
-import { emailSchema, type RemovalResultDto } from '@tienda3d/shared';
+import { emailSchema, fieldLabel, type RemovalResultDto } from '@tienda3d/shared';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
@@ -48,13 +48,15 @@ const listQuerySchema = z.object({
   type: z.nativeEnum(CustomerType).optional(),
 });
 
+// Cada campo dice su nombre en el mensaje, en castellano (F27·21): el panel
+// muestra solo el mensaje, sin decir de qué campo es.
 const customerInputSchema = z.object({
-  name: z.string().min(1).max(160),
-  type: z.nativeEnum(CustomerType).optional(),
+  name: z.string(fieldLabel('el nombre')).min(1).max(160),
+  type: z.nativeEnum(CustomerType, fieldLabel('el tipo')).optional(),
   email: emailSchema.nullable().optional(),
-  phone: z.string().max(60).nullable().optional(),
-  taxId: z.string().max(40).nullable().optional(),
-  notes: z.string().max(2000).nullable().optional(),
+  phone: z.string(fieldLabel('el teléfono')).max(60).nullable().optional(),
+  taxId: z.string(fieldLabel('el CUIT/CUIL')).max(40).nullable().optional(),
+  notes: z.string(fieldLabel('las notas')).max(2000).nullable().optional(),
   isActive: z.boolean().optional(),
   skipChannelCommission: z.boolean().optional(),
   skipMarketing: z.boolean().optional(),

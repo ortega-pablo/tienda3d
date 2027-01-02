@@ -13,6 +13,7 @@ import {
   Plus,
 } from 'lucide-react';
 import type { RemovalOutcome, RemovalResultDto } from '@tienda3d/shared';
+import { countLabel, LIST_NOUNS } from '@tienda3d/shared';
 import { toast } from 'sonner';
 import { api } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
@@ -281,7 +282,7 @@ export function MaterialsView({
 
       <Card>
         <CardHeader>
-          <CardTitle>{filtered.length} insumos</CardTitle>
+          <CardTitle>{countLabel(filtered.length, LIST_NOUNS.materials)}</CardTitle>
           <CardDescription>
             {activeTab === 'ALL' ? 'Todos los tipos' : TYPE_LABEL[activeTab]}
             {activeTab === 'FILAMENT' || activeTab === 'ALL'

@@ -1,3 +1,4 @@
+import { countLabel, LIST_NOUNS } from '@tienda3d/shared';
 import { api } from '@/lib/api-server';
 import { requirePermission } from '@/lib/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -39,7 +40,7 @@ export default async function UsersPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>{users.length} usuarios</CardTitle>
+          <CardTitle>{countLabel(users.length, LIST_NOUNS.users)}</CardTitle>
           <CardDescription>Activos e inactivos.</CardDescription>
         </CardHeader>
         <CardContent>

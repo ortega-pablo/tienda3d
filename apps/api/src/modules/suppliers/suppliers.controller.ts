@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { emailSchema, type RemovalResultDto } from '@tienda3d/shared';
+import { emailSchema, fieldLabel, type RemovalResultDto } from '@tienda3d/shared';
 import { z } from 'zod';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { Permissions } from '@/common/decorators/permissions.decorator';
@@ -8,12 +8,14 @@ import { ZodValidation } from '@/common/pipes/zod-validation.pipe';
 import type { AccessPayload } from '../auth/auth.service';
 import { SuppliersService } from './suppliers.service';
 
+// Cada campo dice su nombre en el mensaje, en castellano (F27·21): el panel
+// muestra solo el mensaje, sin decir de qué campo es.
 const createSchema = z.object({
-  name: z.string().min(1).max(160),
-  contact: z.string().max(160).nullable().optional(),
-  phone: z.string().max(40).nullable().optional(),
+  name: z.string(fieldLabel('el nombre')).min(1).max(160),
+  contact: z.string(fieldLabel('el contacto')).max(160).nullable().optional(),
+  phone: z.string(fieldLabel('el teléfono')).max(40).nullable().optional(),
   email: emailSchema.nullable().optional(),
-  notes: z.string().max(2000).nullable().optional(),
+  notes: z.string(fieldLabel('las notas')).max(2000).nullable().optional(),
 });
 
 const updateSchema = createSchema.partial().extend({
