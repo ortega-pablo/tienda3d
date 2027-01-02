@@ -230,6 +230,7 @@ export function MachinesList({
                   size="sm"
                   onClick={() => remove(m.id)}
                   disabled={pendingId === m.id}
+                  aria-label={`Eliminar ${m.name}`}
                 >
                   <Trash2 className="h-4 w-4 text-destructive" />
                 </Button>

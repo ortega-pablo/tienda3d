@@ -278,7 +278,12 @@ export function ChannelsManager({ initial }: { initial: ChannelDto[] }) {
                         Editar
                       </Button>
                       {!c.isSystem && (
-                        <Button variant="ghost" size="sm" onClick={() => remove(c)}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => remove(c)}
+                          aria-label={`Eliminar ${c.name}`}
+                        >
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
                       )}
