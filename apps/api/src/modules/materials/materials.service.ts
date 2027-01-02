@@ -6,6 +6,13 @@ import {
 } from '@nestjs/common';
 import { Material, MaterialType, MaterialUnit, Prisma, StockMovementType } from '@prisma/client';
 import type { RemovalResultDto } from '@tienda3d/shared';
+import {
+  nameTaken,
+  nameTakenIfRace,
+  nameTakenMessage,
+  normalizedName,
+  type NameHolder,
+} from '@/common/prisma/name-taken';
 import { notFoundIfMissing } from '@/common/prisma/prisma-errors';
 import { PrismaService } from '@/common/prisma/prisma.service';
 import { dec, decOrNull } from '@/common/utils/decimal';
@@ -88,6 +95,44 @@ export function offeredByStoreMessage(isColor: boolean, publications: string[]):
   const sample = publications.slice(0, 3).join(', ');
   const more = publications.length > 3 ? ` y ${publications.length - 3} más` : '';
   return `No se puede eliminar: ${publications.length} publicaciones de la tienda ofrecen ${what} (${sample}${more}).`;
+}
+
+/** Cómo se llama cada tipo de insumo en el formulario del panel. */
+const MATERIAL_TYPE_LABEL: Record<MaterialType, string> = {
+  FILAMENT: 'Filamento',
+  SHEET: 'Hojas',
+  PACKAGING: 'Packaging',
+  HARDWARE: 'Hardware',
+  OTHER: 'Otro',
+};
+
+/**
+ * Lo que tiene que ser único en el nombre de un insumo (F27·19, D64): entre
+ * los de primer nivel, dentro de cada tipo; entre los colores, dentro de su
+ * filamento. `exceptId` es el que se edita.
+ */
+export interface MaterialNameKey {
+  name: string;
+  type: MaterialType;
+  parentId: string | null;
+  exceptId?: string;
+}
+
+/**
+ * El 409 de un nombre que ya usa otro insumo del mismo tipo, u otro color del
+ * mismo filamento (`parentName`), con su nombre tal como está guardado.
+ */
+export function materialNameTakenMessage(
+  holder: NameHolder,
+  type: MaterialType,
+  parentName: string | null,
+  action: 'create' | 'edit',
+): string {
+  const sentence =
+    parentName !== null
+      ? `El filamento «${parentName}» ya tiene un color llamado «${holder.name}»`
+      : `Ya existe un insumo de tipo ${MATERIAL_TYPE_LABEL[type]} llamado «${holder.name}»`;
+  return nameTakenMessage(sentence, holder, action);
 }
 
 /** Un insumo sin su costo, con sus variantes igual. */
@@ -246,8 +291,19 @@ export class MaterialsService {
       }
     }
 
+    // Un nombre que ya usa otro del mismo tipo, u otro color del mismo
+    // filamento, no se guarda (F27·19, D64).
+    const nameKey: MaterialNameKey = {
+      name: input.name,
+      type: input.type,
+      parentId: input.parentId ?? null,
+    };
+    const checkName = () => this.assertNameFree(nameKey, 'create');
+    await checkName();
+
     const initialStock = input.currentStock ?? 0;
-    const created = await this.prisma.$transaction(async (tx) => {
+    // Si otro guardó el mismo nombre en el medio, lo frena el índice (F27·19).
+    const creating = this.prisma.$transaction(async (tx) => {
       const material = await tx.material.create({
         data: {
           name: input.name,
@@ -281,6 +337,7 @@ export class MaterialsService {
       }
       return material;
     });
+    const created = await creating.catch(nameTakenIfRace(checkName));
     await this.audit.record({
       actorId,
       entity: 'Material',
@@ -318,6 +375,16 @@ export class MaterialsService {
       );
     }
 
+    // El nombre y el tipo, como quedarían: no pueden ser los de otro (F27·19, D64).
+    const nameKey: MaterialNameKey = {
+      name: input.name ?? existing.name,
+      type: input.type ?? existing.type,
+      parentId: existing.parentId,
+      exceptId: id,
+    };
+    const checkName = () => this.assertNameFree(nameKey, 'edit');
+    if (input.name !== undefined || input.type !== undefined) await checkName();
+
     const { parentId: _ignored, ...updateData } = input;
     void _ignored;
 
@@ -334,7 +401,8 @@ export class MaterialsService {
         })
       : [];
     // Solo "no existe" es 404: otro error (un SKU que otro tomó en el medio)
-    // sale con su motivo (F27·17).
+    // sale con su motivo (F27·17); un nombre que otro tomó en el medio, con el
+    // mismo 409 que la comprobación (F27·19).
     const [updated] = await this.prisma
       .$transaction([
         this.prisma.material.update({ where: { id }, data: updateData }),
@@ -342,6 +410,7 @@ export class MaterialsService {
           ? [this.prisma.material.updateMany({ where: related, data: { isActive: true } })]
           : []),
       ])
+      .catch(nameTakenIfRace(checkName))
       .catch(notFoundIfMissing('Insumo inexistente'));
     const changes = auditChanges(materialAuditSnapshot(existing), materialAuditSnapshot(updated), [
       'name',
@@ -549,6 +618,43 @@ export class MaterialsService {
       after: { name: material.name, currentStock: dec(updated.currentStock), delta, notes },
     });
     return this.get(id);
+  }
+
+  /**
+   * Otro insumo que ya usa ese nombre, sin contar mayúsculas ni espacios de más
+   * (F27·19, D64): del mismo tipo entre los de primer nivel, o del mismo
+   * filamento entre sus colores. Compara con la misma expresión que los índices
+   * únicos de la base.
+   */
+  async nameHolder(key: MaterialNameKey): Promise<NameHolder | null> {
+    const parent =
+      key.parentId === null
+        ? Prisma.sql`"parentId" IS NULL`
+        : Prisma.sql`"parentId" = ${key.parentId}`;
+    const except = key.exceptId ? Prisma.sql`AND id <> ${key.exceptId}` : Prisma.empty;
+    const [holder] = await this.prisma.$queryRaw<NameHolder[]>`
+      SELECT id, name, "isActive" FROM materials
+      WHERE type = ${key.type}::"MaterialType" AND ${parent}
+        AND ${normalizedName(Prisma.raw('name'))} = ${normalizedName(Prisma.sql`${key.name}`)}
+        ${except}
+      LIMIT 1`;
+    return holder ?? null;
+  }
+
+  /** 409 con el nombre del que ya lo usa, si otro insumo lo tiene (F27·19). */
+  private async assertNameFree(key: MaterialNameKey, action: 'create' | 'edit'): Promise<void> {
+    const holder = await this.nameHolder(key);
+    if (!holder) return;
+    const parent = key.parentId
+      ? await this.prisma.material.findUnique({
+          where: { id: key.parentId },
+          select: { name: true },
+        })
+      : null;
+    throw nameTaken(
+      materialNameTakenMessage(holder, key.type, parent?.name ?? null, action),
+      holder,
+    );
   }
 
   private toDto(m: MaterialWithRelations): MaterialDto {

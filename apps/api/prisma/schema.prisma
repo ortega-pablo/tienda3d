@@ -165,6 +165,11 @@ model Machine {
 // Suppliers & materials (catalog)
 // ============================================================
 
+/// OJO: la migración `20270101000000_nombres_unicos` crea un índice ÚNICO sobre
+/// el nombre normalizado (sin mayúsculas ni espacios de más): dos proveedores no
+/// se llaman igual (F27·19, D64). Prisma no sabe expresar índices sobre
+/// expresiones, así que vive sólo en SQL: no lo borres al correr
+/// `prisma migrate dev` sobre un schema regenerado.
 model Supplier {
   id        String   @id @default(cuid())
   name      String
@@ -198,6 +203,12 @@ enum MaterialUnit {
   LITER
 }
 
+/// OJO: la migración `20270101000000_nombres_unicos` crea un índice ÚNICO sobre
+/// `(type, parentId, nombre normalizado)` con NULLS NOT DISTINCT: dos insumos de
+/// primer nivel del mismo tipo, o dos colores del mismo filamento, no se llaman
+/// igual sin contar mayúsculas ni espacios de más (F27·19, D64). Prisma no sabe
+/// expresar índices sobre expresiones, así que vive sólo en SQL: no lo borres al
+/// correr `prisma migrate dev` sobre un schema regenerado.
 model Material {
   id   String       @id @default(cuid())
   name String

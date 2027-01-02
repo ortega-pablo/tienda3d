@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import { Boxes } from 'lucide-react';
+import { isNameTaken } from '@tienda3d/shared';
 import { toast } from 'sonner';
-import { api } from '@/lib/api-client';
+import { api, ApiError } from '@/lib/api-client';
 import { formatNumber } from '@/lib/format';
 import { handleApiError } from '@/lib/handle-error';
 import { Button } from '@/components/ui/button';
@@ -121,6 +122,8 @@ export function MaterialDialog({
 }) {
   const [form, setForm] = useState<FormState>(initialFromMaterial(material, parent));
   const [saving, setSaving] = useState(false);
+  /** El 409 de un nombre que ya usa otro insumo o color, en el campo (F27·19). */
+  const [nameError, setNameError] = useState<string | null>(null);
   const can = useHasPermission();
   // El reabastecimiento es un recargo sobre el costo: lo ve y lo carga quien
   // tiene "Ver costos y márgenes" (F25·8). Sin él, un insumo nuevo toma el de
@@ -151,6 +154,7 @@ export function MaterialDialog({
 
   const save = async () => {
     setSaving(true);
+    setNameError(null);
     try {
       const variantParentId = isVariant ? (material?.parentId ?? parent?.id ?? null) : null;
 
@@ -185,7 +189,8 @@ export function MaterialDialog({
       toast.success(material ? 'Insumo actualizado.' : 'Insumo creado.');
       onSaved(result, !material);
     } catch (err) {
-      handleApiError(err);
+      if (err instanceof ApiError && isNameTaken(err.details)) setNameError(err.message);
+      else handleApiError(err);
     } finally {
       setSaving(false);
     }
@@ -208,10 +213,17 @@ export function MaterialDialog({
             <Field
               label={isVariant ? 'Nombre completo (ej. PLA Grilon · Rojo)' : 'Nombre'}
               required
+              error={nameError}
+              errorId="material-name-error"
             >
               <Input
                 value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                aria-invalid={nameError ? true : undefined}
+                aria-describedby={nameError ? 'material-name-error' : undefined}
+                onChange={(e) => {
+                  setForm({ ...form, name: e.target.value });
+                  setNameError(null);
+                }}
               />
             </Field>
             <Field label="SKU">
@@ -224,7 +236,11 @@ export function MaterialDialog({
             <Field label="Tipo" required>
               <Select
                 value={form.type}
-                onChange={(v) => setForm({ ...form, type: v as MaterialType })}
+                onChange={(v) => {
+                  setForm({ ...form, type: v as MaterialType });
+                  // El nombre se repite solo dentro de un tipo (F27·19).
+                  setNameError(null);
+                }}
                 disabled={isVariant}
               >
                 {TYPES.map((t) => (
@@ -432,16 +448,26 @@ function Field({
   children,
   required,
   hint,
+  error,
+  errorId,
 }: {
   label: string;
   children: React.ReactNode;
   required?: boolean;
   hint?: string;
+  /** Lo que la API rechazó de este campo; `errorId` lo une al campo con `aria-describedby`. */
+  error?: string | null;
+  errorId?: string;
 }) {
   return (
     <div className="space-y-1.5">
       <Label required={required}>{label}</Label>
       {children}
+      {error && (
+        <p id={errorId} role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   );

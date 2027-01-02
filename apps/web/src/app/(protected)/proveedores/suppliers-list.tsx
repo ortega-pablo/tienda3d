@@ -3,9 +3,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus, Trash2 } from 'lucide-react';
-import type { RemovalResultDto } from '@tienda3d/shared';
+import { isNameTaken, type RemovalResultDto } from '@tienda3d/shared';
 import { toast } from 'sonner';
-import { api } from '@/lib/api-client';
+import { api, ApiError } from '@/lib/api-client';
 import { handleApiError } from '@/lib/handle-error';
 import { ReactivateButton } from '@/components/reactivate-button';
 import { Button } from '@/components/ui/button';
@@ -45,6 +45,8 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
   const [items, setItems] = useState(initial);
   const [editing, setEditing] = useState<SupplierDto | null>(null);
   const [pending, setPending] = useState(false);
+  /** El 409 de un nombre que ya usa otro proveedor, en el campo (F27·19). */
+  const [nameError, setNameError] = useState<string | null>(null);
 
   /** Pone en la lista el proveedor que devolvió la API. */
   const replaceSupplier = (updated: SupplierDto) =>
@@ -53,6 +55,7 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
   const save = async () => {
     if (!editing || !editing.name) return;
     setPending(true);
+    setNameError(null);
     try {
       const payload = {
         name: editing.name,
@@ -77,7 +80,8 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
       setEditing(null);
       router.refresh();
     } catch (err) {
-      handleApiError(err);
+      if (err instanceof ApiError && isNameTaken(err.details)) setNameError(err.message);
+      else handleApiError(err);
     } finally {
       setPending(false);
     }
@@ -212,8 +216,18 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
                 <Input
                   id="name"
                   value={editing.name}
-                  onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                  aria-invalid={nameError ? true : undefined}
+                  aria-describedby={nameError ? 'name-error' : undefined}
+                  onChange={(e) => {
+                    setEditing({ ...editing, name: e.target.value });
+                    setNameError(null);
+                  }}
                 />
+                {nameError && (
+                  <p id="name-error" role="alert" className="text-xs text-destructive">
+                    {nameError}
+                  </p>
+                )}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
@@ -251,7 +265,13 @@ export function SuppliersList({ initial }: { initial: SupplierDto[] }) {
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" onClick={() => setEditing(null)}>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setEditing(null);
+                    setNameError(null);
+                  }}
+                >
                   Cancelar
                 </Button>
                 <Button onClick={save} disabled={!editing.name || pending}>
