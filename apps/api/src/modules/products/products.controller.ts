@@ -86,7 +86,7 @@ const inputSchema = z
 const activeSchema = z.object({ isActive: z.boolean() }).strict();
 
 const overridesSchema = z.object({
-  filamentOverrides: z.record(z.string()).optional(),
+  filamentOverrides: z.record(z.string(), z.string()).optional(),
 });
 
 @UseGuards(PermissionsGuard)
